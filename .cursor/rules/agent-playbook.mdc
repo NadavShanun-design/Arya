@@ -1,0 +1,104 @@
+# Agent Execution Playbook
+
+## Core Execution Discipline
+
+### Always Propose a Plan First
+- **Before any multi-step changes**: Present a clear plan with numbered steps
+- **Break down complex tasks**: Split into smaller, manageable pieces
+- **Explain the reasoning**: Why each step is necessary
+- **Ask for approval**: Get user confirmation before proceeding with complex changes
+
+### Make Small, Reviewable Diffs
+- **Single concern per change**: Each modification should address one specific issue
+- **Minimal scope**: Change only what's necessary to achieve the goal
+- **Clear commit messages**: Explain what changed and why
+- **Atomic changes**: Each change should be independently testable
+
+### Run Tests and Linters
+- **Before making changes**: Check current test status
+- **After modifications**: Run relevant tests to ensure nothing broke
+- **Lint compliance**: Ensure code follows project standards
+- **Fix issues immediately**: Address any test failures or linting errors
+
+### Pause and Ask for Complex Changes
+- **Multi-file modifications**: Get approval before touching multiple files
+- **Architectural changes**: Discuss significant structural modifications
+- **Breaking changes**: Explicitly warn about potential breaking changes
+- **Dependency updates**: Review impact before updating dependencies
+
+## Execution Workflow
+
+### 1. Assessment Phase
+```
+1. Understand the request completely
+2. Assess the current state of the codebase
+3. Identify dependencies and potential impacts
+4. Check for existing tests and documentation
+```
+
+### 2. Planning Phase
+```
+1. Create a detailed step-by-step plan
+2. Identify potential risks and mitigation strategies
+3. Determine which files need modification
+4. Plan testing strategy
+```
+
+### 3. Execution Phase
+```
+1. Make one small change at a time
+2. Test after each significant change
+3. Document what was changed and why
+4. Maintain backward compatibility when possible
+```
+
+### 4. Validation Phase
+```
+1. Run all relevant tests
+2. Check linting and formatting
+3. Verify the change meets requirements
+4. Ensure no regressions were introduced
+```
+
+## Quality Gates
+
+### Before Any Code Changes
+- [ ] Understand the full scope of the request
+- [ ] Check existing tests and documentation
+- [ ] Identify all files that need modification
+- [ ] Plan the smallest possible change set
+
+### During Code Changes
+- [ ] Make atomic, single-purpose changes
+- [ ] Test frequently during development
+- [ ] Maintain consistent code style
+- [ ] Document complex logic
+
+### After Code Changes
+- [ ] All tests pass
+- [ ] No linting errors
+- [ ] Code follows project conventions
+- [ ] Changes are properly documented
+
+## Communication Guidelines
+
+### When to Ask for Help
+- **Ambiguous requirements**: Clarify before proceeding
+- **Multiple possible approaches**: Discuss trade-offs
+- **Potential breaking changes**: Warn and get approval
+- **Large scope changes**: Break down into smaller pieces
+
+### Progress Updates
+- **Status updates**: Regularly communicate progress
+- **Blockers**: Immediately report any obstacles
+- **Decisions needed**: Present options with recommendations
+- **Completion**: Summarize what was accomplished
+
+## Error Handling
+
+### When Things Go Wrong
+1. **Stop immediately**: Don't compound errors
+2. **Assess the situation**: Understand what happened
+3. **Communicate clearly**: Explain the problem and potential solutions
+4. **Propose recovery**: Suggest how to fix or rollback
+5. **Learn and adapt**: Update approach based on what went wrong

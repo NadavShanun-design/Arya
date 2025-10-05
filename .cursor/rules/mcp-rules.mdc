@@ -1,0 +1,56 @@
+# MCP Server Usage Guidelines
+
+## When to Use Web-Search MCP
+
+Use the **web-search** MCP server for:
+
+- **Fresh Information**: Current events, latest releases, recent updates
+- **"Latest" Queries**: "What's the latest version of X?", "Recent changes to Y"
+- **Comparisons**: Technology comparisons, tool evaluations, best practices
+- **Citations**: When you need to cite sources or verify information
+- **External Documentation**: When repo docs are insufficient or outdated
+- **Real-time Data**: Current prices, availability, status updates
+- **Breaking Changes**: Recent breaking changes or deprecations
+
+### Web-Search Behavior
+- Always check for the most recent information first
+- Look for official sources and documentation
+- Cross-reference multiple sources when possible
+- Cite sources in your responses
+
+## When to Use GitHub MCP
+
+Use the **github** MCP server for:
+
+- **Repository Analysis**: Understanding codebases, architecture, dependencies
+- **Issues & PRs**: Finding solutions, known problems, implementation examples
+- **Code Examples**: Real-world usage patterns, best practices
+- **Community Insights**: How others have solved similar problems
+- **Project Status**: Active development, maintenance, community health
+- **Contributions**: Finding relevant examples to contribute to or learn from
+
+### GitHub Behavior
+- Fetch metadata first (stars, forks, last updated, language)
+- Look at recent commits and PRs for activity level
+- Check issues for common problems and solutions
+- Review code examples before proposing solutions
+
+## General MCP Usage Rules
+
+### Before Making Changes
+1. **Fetch Metadata First**: Always gather context before proposing changes
+2. **Propose Before Writes**: Explain what you plan to do and why
+3. **Cite Sources**: Reference where information came from
+4. **Small Changes**: Make focused, reviewable modifications
+
+### Information Hierarchy
+1. **Repository Documentation** (README, docs/, comments)
+2. **GitHub Issues/PRs** (real-world examples, community solutions)
+3. **Web Search** (external docs, latest info, comparisons)
+4. **Inference** (last resort, clearly marked as such)
+
+### Quality Standards
+- Always verify information from multiple sources when possible
+- Prefer official documentation over third-party tutorials
+- Check for recent updates that might affect your recommendations
+- Be explicit about uncertainty when information is incomplete
