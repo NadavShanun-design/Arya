@@ -1,0 +1,68 @@
+{
+  "compilerOptions": {
+    "target": "esnext",
+    "lib": [
+      "dom",
+      "esnext"
+    ],
+    "jsx": "react-jsx",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noImplicitAny": true,
+    "noUncheckedIndexedAccess": true,
+    "noFallthroughCasesInSwitch": true,
+    "allowJs": false,
+    "resolveJsonModule": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "types": [
+      "react",
+      "react-native",
+      "expo-router"
+    ],
+    "baseUrl": ".",
+    "paths": {
+      "@/components/*": [
+        "components/*"
+      ],
+      "@/state/*": [
+        "state/*"
+      ],
+      "@/theme/*": [
+        "theme/*"
+      ],
+      "@/lib/*": [
+        "lib/*"
+      ],
+      "@/voice/*": [
+        "voice/*"
+      ],
+      "@/ehr/*": [
+        "ehr/*"
+      ],
+      "@/domain/*": [
+        "domain/*"
+      ],
+      "@/wearables/*": [
+        "wearables/*"
+      ],
+      "@/wearables": [
+        "wearables/index.ts"
+      ],
+      "@/services/*": [
+        "services/*"
+      ],
+      "@/visit/*": [
+        "visit/*"
+      ]
+    }
+  },
+  "include": [
+    "**/*.ts",
+    "**/*.tsx"
+  ],
+  "exclude": [
+    "node_modules"
+  ],
+  "extends": "expo/tsconfig.base"
+}

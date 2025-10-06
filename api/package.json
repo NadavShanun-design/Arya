@@ -1,0 +1,17 @@
+{
+  "name": "cardiocluely-api",
+  "version": "1.0.0",
+  "description": "CardioClue.ly API serverless functions",
+  "main": "index.js",
+  "dependencies": {
+    "formidable": "^3.5.1",
+    "openai": "^4.28.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
+
+
+
+
