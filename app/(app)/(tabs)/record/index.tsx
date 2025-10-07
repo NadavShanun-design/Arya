@@ -8,295 +8,175 @@ import { Audio } from 'expo-av';
 import { getApiBaseUrl } from '@/lib/config';
 import { BottomNav } from '@/components/BottomNav';
 import { AudioLevelMonitor } from '@/voice/audioLevels';
+import SwiftScribeManager, { 
+  TranscriptionUpdate, 
+  SpeakerUpdate, 
+  AIInsightUpdate,
+  RecordingStateUpdate,
+  ErrorUpdate 
+} from '@/lib/SwiftScribeManager';
 
-type Message = { id: string; text: string };
+type Message = { id: string; text: string; sentence?: string; timestamp?: Date };
+type Speaker = { id: string; name: string; confidence: number };
 
 export default function RecordTab() {
   const [state, setState] = useState<'idle' | 'listening' | 'processing'>('idle');
   const [messages, setMessages] = useState<Message[]>([]);
   const [transcript, setTranscript] = useState<string[]>([]);
   const [liveTranscript, setLiveTranscript] = useState<string>('');
-  const [chunkCount, setChunkCount] = useState<number>(0);
-  const [uploadMsTotal, setUploadMsTotal] = useState<number>(0);
   const [showTranscript, setShowTranscript] = useState(false);
   const [audioLevel, setAudioLevel] = useState<number>(0); // For waveform animation
+  const [showDebug, setShowDebug] = useState<boolean>(false);
+  const [debugLines, setDebugLines] = useState<string[]>([]);
+  const [currentPartialSentence, setCurrentPartialSentence] = useState('');
+  const [speakers, setSpeakers] = useState<Speaker[]>([]);
+  const [currentSpeaker, setCurrentSpeaker] = useState<Speaker | null>(null);
+  const [isSwiftScribeAvailable, setIsSwiftScribeAvailable] = useState(false);
   const scrollRef = useRef<ScrollView | null>(null);
-  const recRef = useRef<Audio.Recording | null>(null);
-  const audioLevelMonitor = useRef<AudioLevelMonitor | null>(null);
   const apiBase = getApiBaseUrl();
-  // demoTimerRef removed - no more demo data
+  
+  // Debug logging
+  const pushDebug = (line: string) => {
+    try {
+      setDebugLines((prev) => [...prev.slice(-80), `${new Date().toISOString().slice(11,19)} ${line}`]);
+    } catch {}
+  };
+
+  // MARK: - SwiftScribe Event Handlers
   
   useEffect(() => {
-    // eslint-disable-next-line no-console
-    console.log('[config] API base URL:', apiBase || '(empty)');
-  }, [apiBase]);
-  const sessionRef = useRef<string>('');
-  const chunkIndexRef = useRef<number>(0);
-  const timerRef = useRef<any>(null);
-  const chunkMs = 2500; // rotate chunk every ~2.5s
+    pushDebug('[SwiftScribe] Setting up event listeners...');
+    
+    const handleTranscriptionUpdate = (data: TranscriptionUpdate) => {
+      pushDebug(`[SwiftScribe] Transcription update: ${data.text.substring(0, 50)}... (final: ${data.isFinal})`);
+      setLiveTranscript(data.text);
+      setCurrentPartialSentence(data.text);
+    };
 
-  // Demo data removed - now using real API
+    const handleTranscriptionFinal = (data: TranscriptionUpdate) => {
+      pushDebug(`[SwiftScribe] Transcription final: ${data.text.substring(0, 50)}...`);
+      setTranscript(prev => [...prev, data.text]);
+      setLiveTranscript('');
+      setCurrentPartialSentence('');
+    };
 
-  // Demo messages removed - now using real AI insights
+    const handleAIInsight = (data: AIInsightUpdate) => {
+      pushDebug(`[SwiftScribe] AI insight: ${data.insight.substring(0, 50)}...`);
+      setMessages(prev => [...prev, {
+        id: Date.now().toString(),
+        text: data.insight,
+        sentence: data.sentence,
+        timestamp: new Date(data.timestamp)
+      }]);
+    };
 
-  // Auto-scroll to keep last 3 visible
+    const handleSpeakerChange = (data: SpeakerUpdate) => {
+      pushDebug(`[SwiftScribe] Speaker change: ${data.speakerName} (${data.confidence})`);
+      setCurrentSpeaker({
+        id: data.speakerId,
+        name: data.speakerName,
+        confidence: data.confidence
+      });
+      
+      // Add to speakers list if not already present
+      setSpeakers(prev => {
+        const existing = prev.find(s => s.id === data.speakerId);
+        if (!existing) {
+          return [...prev, {
+            id: data.speakerId,
+            name: data.speakerName,
+            confidence: data.confidence
+          }];
+        }
+        return prev;
+      });
+    };
+
+    const handleRecordingStateChange = (data: RecordingStateUpdate) => {
+      pushDebug(`[SwiftScribe] Recording state: ${data.isRecording}`);
+      setState(data.isRecording ? 'listening' : 'idle');
+    };
+
+    const handleError = (data: ErrorUpdate) => {
+      pushDebug(`[SwiftScribe] Error in ${data.component}: ${data.error}`);
+      Alert.alert('SwiftScribe Error', `${data.component}: ${data.error}`);
+    };
+
+    // Register event listeners
+    SwiftScribeManager.on('transcriptionUpdate', handleTranscriptionUpdate);
+    SwiftScribeManager.on('transcriptionFinal', handleTranscriptionFinal);
+    SwiftScribeManager.on('aiInsight', handleAIInsight);
+    SwiftScribeManager.on('speakerChange', handleSpeakerChange);
+    SwiftScribeManager.on('recordingStateChange', handleRecordingStateChange);
+    SwiftScribeManager.on('error', handleError);
+
+    // Check if SwiftScribe is available
+    checkSwiftScribeAvailability();
+
+    return () => {
+      pushDebug('[SwiftScribe] Cleaning up event listeners...');
+      SwiftScribeManager.off('transcriptionUpdate', handleTranscriptionUpdate);
+      SwiftScribeManager.off('transcriptionFinal', handleTranscriptionFinal);
+      SwiftScribeManager.off('aiInsight', handleAIInsight);
+      SwiftScribeManager.off('speakerChange', handleSpeakerChange);
+      SwiftScribeManager.off('recordingStateChange', handleRecordingStateChange);
+      SwiftScribeManager.off('error', handleError);
+    };
+  }, []);
+
+  const checkSwiftScribeAvailability = async () => {
+    try {
+      const permissions = await SwiftScribeManager.checkPermissions();
+      setIsSwiftScribeAvailable(permissions.allGranted);
+      pushDebug(`[SwiftScribe] Available: ${permissions.allGranted}`);
+    } catch (error) {
+      pushDebug(`[SwiftScribe] Not available: ${error}`);
+      setIsSwiftScribeAvailable(false);
+    }
+  };
+
+  // Auto-scroll to keep last messages visible
   useEffect(() => {
     const t = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 50);
     return () => clearTimeout(t);
   }, [messages]);
 
-  // Initialize AudioLevelMonitor
-  useEffect(() => {
-    audioLevelMonitor.current = new AudioLevelMonitor((level) => {
-      setAudioLevel(level);
-    });
-    
-    return () => {
-      audioLevelMonitor.current?.stop();
-      if (timerRef.current) clearInterval(timerRef.current);
-      // Demo timer cleanup removed
-    };
-  }, []);
-
-  // Remove previous mock AI injection; only real /ai answers are added
-
   const mergedLastSentence = useMemo(() => {
-    // Combine finalized transcript with the last partial sentence
-    const base = transcript.length ? transcript[transcript.length - 1] : '';
-    if (!liveTranscript.trim()) return base;
-    const combined = (base ? base + ' ' : '') + liveTranscript;
-    const parts = combined.replace(/\n+/g, ' ').split(/(?<=[.!?])\s+/).filter(Boolean);
-    return parts.length ? parts[parts.length - 1] : combined.trim();
+    // For SwiftScribe, we show the current live transcript or the last finalized sentence
+    if (liveTranscript.trim()) {
+      return liveTranscript.trim();
+    }
+    return transcript.length ? transcript[transcript.length - 1] : '';
   }, [transcript, liveTranscript]);
 
-  const startNewRecording = async () => {
-    const rec = new Audio.Recording();
-    
-    // High-quality recording configuration for optimal transcription
-    const recordingOptions = {
-      ...Audio.RecordingOptionsPresets.HIGH_QUALITY,
-      android: {
-        ...Audio.RecordingOptionsPresets.HIGH_QUALITY?.android,
-        extension: '.m4a',
-        outputFormat: Audio.AndroidOutputFormat.MPEG_4,
-        audioEncoder: Audio.AndroidAudioEncoder.AAC,
-        sampleRate: 44100,
-        numberOfChannels: 1,
-        bitRate: 128000,
-      },
-      ios: {
-        ...Audio.RecordingOptionsPresets.HIGH_QUALITY?.ios,
-        extension: '.m4a',
-        outputFormat: Audio.IOSOutputFormat.MPEG4AAC,
-        audioQuality: Audio.IOSAudioQuality.HIGH,
-        sampleRate: 44100,
-        numberOfChannels: 1,
-        bitRate: 128000,
-        linearPCMBitDepth: 16,
-        linearPCMIsBigEndian: false,
-        linearPCMIsFloat: false,
-      },
-    };
-    
-    await rec.prepareToRecordAsync(recordingOptions as any);
-    await rec.startAsync();
-    recRef.current = rec;
-    
-    // Start audio level monitoring for waveform animation
-    if (audioLevelMonitor.current && state === 'listening') {
-      audioLevelMonitor.current.start(rec);
+  // MARK: - SwiftScribe Recording Functions
+
+  const startSwiftScribeRecording = async () => {
+    try {
+      pushDebug('[SwiftScribe] Starting recording...');
+      await SwiftScribeManager.startTranscription();
+      pushDebug('[SwiftScribe] Recording started successfully');
+    } catch (error) {
+      pushDebug(`[SwiftScribe] Error starting recording: ${error}`);
+      throw error;
     }
-    
-    // eslint-disable-next-line no-console
-    console.log('[mic] chunk started with high-quality settings and audio monitoring');
   };
 
-  const uploadChunk = async (uri: string, index: number) => {
+  const stopSwiftScribeRecording = async () => {
     try {
-      const form = new FormData();
-      // @ts-ignore React Native file
-      form.append('file', { uri, name: `chunk-${index}.m4a`, type: Platform.OS === 'ios' ? 'audio/m4a' : 'audio/mp4' });
-      form.append('language', 'en');
-      form.append('sessionId', sessionRef.current);
-      form.append('index', String(index));
-      const t0 = Date.now();
-      const res = await fetch(`${apiBase}/api/transcribe`, { method: 'POST', headers: { Accept: 'application/json', 'x-vercel-protection-bypass': 'cardio123testflight2024mobileapp' }, body: form });
-      const elapsed = Date.now() - t0;
-      setUploadMsTotal((p) => p + elapsed);
-      // eslint-disable-next-line no-console
-      console.log('[upload] chunk', index, 'status:', res.status, 'ms:', elapsed);
-      setChunkCount((c) => c + 1);
-      if (!res.ok) {
-        const errTxt = await res.text().catch(() => '');
-        // eslint-disable-next-line no-console
-        console.log('[upload] chunk error body:', errTxt);
-        return;
-      }
-      const json = (await res.json()) as { text?: string };
-      const inc = (json.text || '').replace(/\n+/g, ' ').trim();
-      if (!inc) return;
-      setLiveTranscript((p) => (p ? p + ' ' + inc : inc));
-
-      // simple endpointing: if we have a full stop in the combined buffer, finalize last completed sentence
-      const combined = (liveTranscript ? liveTranscript + ' ' : '') + inc;
-      const parts = combined.split(/(?<=[.!?])\s+/).filter(Boolean);
-      if (parts.length > 1) {
-        const finals = parts.slice(0, -1);
-        
-        // Get AI insights for each completed sentence
-        for (const sentence of finals) {
-          try {
-            const aiRes = await fetch(`${apiBase}/api/ai`, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'x-vercel-protection-bypass': 'cardio123testflight2024mobileapp'
-              },
-              body: JSON.stringify({
-                prompt: sentence,
-                context: 'Cardio visit',
-                patientProfile: {
-                  age: 54,
-                  conditions: ['HTN'],
-                  medications: ['Metoprolol'],
-                  vitals: { lastBP: { sys: 152, dia: 96 }, lipidPanel: { ldl: 172 } }
-                }
-              })
-            });
-            
-            if (aiRes.ok) {
-              const aiData = await aiRes.json();
-              if (aiData.text) {
-                setMessages(prev => [...prev, { id: Date.now().toString(), text: aiData.text }]);
-              }
-            }
+      pushDebug('[SwiftScribe] Stopping recording...');
+      await SwiftScribeManager.stopTranscription();
+      pushDebug('[SwiftScribe] Recording stopped successfully');
           } catch (error) {
-            console.log('[ai] error:', error);
-          }
-        }
-        const remainder = parts[parts.length - 1] || '';
-        const newest = finals[finals.length - 1];
-        if (newest) {
-          setTranscript((t) => [...t, newest]);
-          setLiveTranscript(remainder);
-          // ask AI for the newest finalized sentence
-          const t1 = Date.now();
-          const aiRes = await fetch(`${apiBase}/ai`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-            body: JSON.stringify({ prompt: newest, context: 'Cardiovascular visit assistant' }),
-          });
-          // eslint-disable-next-line no-console
-          console.log('[ai] /ai status:', aiRes.status, 'ms:', Date.now() - t1);
-          if (aiRes.ok) {
-            const aiJson = (await aiRes.json()) as { text?: string };
-            const answer = (aiJson.text || '').trim();
-            if (answer) setMessages((m) => [...m, { id: String(Date.now()), text: answer }]);
-          }
-        }
-      }
-    } catch (e: any) {
-      // eslint-disable-next-line no-console
-      console.log('[error] uploadChunk', index, e?.message || e);
+      pushDebug(`[SwiftScribe] Error stopping recording: ${error}`);
+      throw error;
     }
   };
 
-        const onMicDown = async () => {
-          try {
-            setShowTranscript(false);
-            setState('listening');
-            const perm = await Audio.requestPermissionsAsync();
-            console.log('[mic] permission status:', perm.status);
-            if (perm.status !== 'granted') {
-              setState('idle');
-              Alert.alert('Microphone', 'Permission denied');
-              return;
-            }
-            console.log('[mic] setting audio mode (recording on)');
-            await Audio.setAudioModeAsync({
-              allowsRecordingIOS: true,
-              playsInSilentModeIOS: true,
-              staysActiveInBackground: false,
-            });
-            // init streaming session
-            sessionRef.current = String(Date.now());
-            chunkIndexRef.current = 0;
-            setChunkCount(0);
-            setUploadMsTotal(0);
-            setLiveTranscript('');
-            setMessages([]); // Clear previous messages
-            setTranscript([]); // Clear previous transcript
-            
-            // Audio level monitoring will be handled by AudioLevelMonitor
-            // No need for simulated levels anymore
-      
-      // Real audio recording - no demo data
+  // Old AI processing function removed - now handled by SwiftScribe
 
-      await startNewRecording();
-      console.log('[mic] started session', sessionRef.current);
-      if (timerRef.current) clearInterval(timerRef.current);
-      timerRef.current = setInterval(async () => {
-        if (state !== 'listening') return;
-        try {
-          const current = recRef.current;
-          if (!current) return;
-          await current.stopAndUnloadAsync();
-          const uri = current.getURI();
-          recRef.current = null;
-          // eslint-disable-next-line no-console
-          console.log('[mic] rotate; uri:', uri);
-          if (uri) await uploadChunk(uri, chunkIndexRef.current++);
-          await startNewRecording();
-        } catch (err: any) {
-          // eslint-disable-next-line no-console
-          console.log('[error] rotate chunk:', err?.message || err);
-        }
-      }, chunkMs);
-    } catch (e: any) {
-      console.log('[mic] start error:', e?.message || e);
-      setState('idle');
-      Alert.alert('Record error', String(e?.message || e));
-    }
-  };
-  const onMicUp = async () => {
-    try {
-      if (state !== 'listening') return; // ignore if not recording
-      setState('processing');
-      
-      // Cleanup all timers
-      if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
-      // Demo timer cleanup removed
-      
-      // Stop audio level monitoring and reset level
-      audioLevelMonitor.current?.stop();
-      setAudioLevel(0);
-      
-      const rec = recRef.current;
-      if (!rec) {
-        setState('idle');
-        return;
-      }
-      await rec.stopAndUnloadAsync();
-      const uri = rec.getURI();
-      console.log('[mic] stopped; uri:', uri);
-      recRef.current = null;
-      await Audio.setAudioModeAsync({ allowsRecordingIOS: false });
-      console.log('[mic] audio mode reset');
-      if (!uri) {
-        setState('idle');
-        return;
-      }
-      // final flush of last chunk
-      await uploadChunk(uri, chunkIndexRef.current++);
-    } catch (e: any) {
-      console.log('[error] mic stop/upload:', e?.message || e);
-      Alert.alert('Mic upload failed', String(e?.message || e));
-    } finally {
-      setState('idle');
-    }
-  };
+  // Old uploadChunk function removed - now handled by SwiftScribe
 
-  // Tap-to-toggle support: single tap starts/stops instead of press/hold
   const onMicToggle = async () => {
     if (state === 'idle') {
       await onMicDown();
@@ -307,6 +187,12 @@ export default function RecordTab() {
 
   const lastSentence = mergedLastSentence;
 
+  function pushDebug(line: string) {
+    try {
+      setDebugLines((prev) => [...prev.slice(-80), `${new Date().toISOString().slice(11,19)} ${line}`]);
+    } catch {}
+  }
+
   return (
     <View style={{ flex: 1, backgroundColor: g.neutral150 }}>
       <View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
@@ -316,12 +202,33 @@ export default function RecordTab() {
       {/* Transcript peek (last sentence) */}
       <Pressable onPress={() => setShowTranscript(true)} style={{ paddingHorizontal: 16 }}>
         <View style={{ backgroundColor: g.white, borderRadius: 12, padding: 12, ...g.cardShadow }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
           <Text style={[g.bodySmall, { color: g.neutral500 }]}>Transcript (last sentence)</Text>
+            {currentSpeaker && (
+              <View style={{ backgroundColor: g.primaryBlue + '20', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 12 }}>
+                <Text style={[g.bodySmall, { color: g.primaryBlue, fontSize: 11 }]}>
+                  {currentSpeaker.name} ({Math.round(currentSpeaker.confidence * 100)}%)
+                </Text>
+              </View>
+            )}
+          </View>
           <Text style={[g.bodyMedium, { color: g.neutral800 }]} numberOfLines={2}>
             {lastSentence || '—'}
           </Text>
         </View>
       </Pressable>
+      
+      {/* Current partial sentence (if any) */}
+      {currentPartialSentence && (
+        <View style={{ paddingHorizontal: 16, marginTop: 8 }}>
+          <View style={{ backgroundColor: g.primaryBlue + '20', borderRadius: 12, padding: 12, borderLeftWidth: 3, borderLeftColor: g.primaryBlue }}>
+            <Text style={[g.bodySmall, { color: g.neutral500 }]}>Live transcription...</Text>
+            <Text style={[g.bodyMedium, { color: g.primaryBlue, fontStyle: 'italic' }]} numberOfLines={2}>
+              {currentPartialSentence}...
+            </Text>
+          </View>
+        </View>
+      )}
 
       {/* AI feed */}
       <ScrollView ref={scrollRef} contentContainerStyle={{ padding: 16, paddingBottom: 120 }}>
@@ -398,6 +305,24 @@ export default function RecordTab() {
           <Ionicons name="save-outline" size={28} color={g.primaryBlue} />
         </Pressable>
       </View>
+
+      {/* Debug toggle & panel */}
+      <View style={{ position: 'absolute', right: 12, top: 48 }}>
+        <Pressable onPress={() => setShowDebug((v) => !v)} style={{ backgroundColor: g.white, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, ...g.cardShadow }}>
+          <Text style={[g.bodySmall, { color: g.neutral700 }]}>{showDebug ? 'Hide Debug' : 'Show Debug'}</Text>
+        </Pressable>
+      </View>
+      {showDebug ? (
+        <View style={{ position: 'absolute', left: 12, right: 12, bottom: 190, maxHeight: 220, backgroundColor: g.white, borderRadius: 10, padding: 10, ...g.cardShadow }}>
+          <Text style={[g.bodySmall, { color: g.neutral700 }]}>State: {state} | SwiftScribe: {isSwiftScribeAvailable ? 'Available' : 'Not Available'}</Text>
+          <Text style={[g.bodySmall, { color: g.neutral700 }]}>Speakers: {speakers.length} | Current: {currentSpeaker?.name || 'None'}</Text>
+          <ScrollView style={{ marginTop: 6 }}>
+            {debugLines.slice().reverse().map((l, i) => (
+              <Text key={i} style={[g.bodySmall, { color: g.neutral600 }]}>{l}</Text>
+            ))}
+          </ScrollView>
+        </View>
+      ) : null}
 
       {/* Transcript modal */}
       <Modal visible={showTranscript} animationType="slide" onRequestClose={() => setShowTranscript(false)}>

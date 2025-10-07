@@ -16,7 +16,7 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.parad.cardiocluely",
-      "deploymentTarget": "13.0",
+      "deploymentTarget": "17.0",
       "simulator": true,
       "infoPlist": {
         "NSMicrophoneUsageDescription": "CardioClue.ly needs access to your microphone to record doctor-patient conversations and provide real-time AI insights.",
