@@ -11,8 +11,6 @@ export default function TabsLayout() {
     >
       <Stack.Screen name="home/index" options={{ animation: 'none' }} />
       <Stack.Screen name="record/index" options={{ animation: 'none' }} />
-      <Stack.Screen name="settings/index" options={{ animation: 'none' }} />
-      <Stack.Screen name="ai-doctor" options={{ animation: 'none' }} />
     </Stack>
   );
 }

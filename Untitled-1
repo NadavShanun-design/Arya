@@ -1,0 +1,3 @@
+cd /Users/nadavshanun/Downloads/Arya-6
+rm -rf .vercel
+vercel link

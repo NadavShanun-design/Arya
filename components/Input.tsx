@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { TextInput, View, Text, Pressable } from 'react-native';
-import { g } from '@/theme/style-variables';
+import { useTheme } from '@/providers/ThemeProvider';
 import { Ionicons } from '@expo/vector-icons';
 
 type InputProps = {
@@ -22,6 +22,7 @@ export const Input: React.FC<InputProps> = ({
   secureTextEntry,
   keyboardType,
 }) => {
+  const { colors: g } = useTheme();
   const [hidden, setHidden] = useState<boolean>(!!secureTextEntry);
 
   return (

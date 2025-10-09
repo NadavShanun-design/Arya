@@ -35,7 +35,7 @@
       ]
     },
     "extra": {
-      "apiUrl": "https://cardio-cluely-no-auth.vercel.app",
+      "apiUrl": "https://arya-6-iau9xh1im-nadav-shanun-s-projects.vercel.app",
       "router": {
         "origin": "https://localhost"
       },
@@ -55,7 +55,10 @@
         {
           "microphonePermission": "Allow CardioClue.ly to access your microphone to record conversations."
         }
-      ]
+      ],
+      "expo-web-browser",
+      "expo-audio",
+      "expo-video"
     ]
   }
 }

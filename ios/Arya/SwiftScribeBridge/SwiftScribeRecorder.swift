@@ -1,273 +1,271 @@
-import AVFoundation
 import Foundation
-import SwiftUI
+import AVFoundation
+
+// MARK: - Protocols
 
 protocol SwiftScribeRecorderDelegate: AnyObject {
-    func recorder(_ recorder: SwiftScribeRecorder, didProcessAudioBuffer buffer: AVAudioPCMBuffer)
+    func recorder(_ recorder: SwiftScribeRecorder, didReceiveAudioBuffer buffer: AVAudioPCMBuffer)
     func recorder(_ recorder: SwiftScribeRecorder, didEncounterError error: Error)
 }
+
+// MARK: - SwiftScribeRecorder
 
 class SwiftScribeRecorder {
     
     // MARK: - Properties
+    
     weak var delegate: SwiftScribeRecorderDelegate?
     
-    private var outputContinuation: AsyncStream<AudioData>.Continuation?
-    private let recordingEngine: AVAudioEngine
-    private var audioFile: AVAudioFile?
-    var playerNode: AVAudioPlayerNode?
-    
-    private let url: URL
+    private var audioEngine: AVAudioEngine?
+    private var inputNode: AVAudioInputNode?
+    private var isRecording: Bool = false
+    private var interruptionObserver: Any?
+    private var routeChangeObserver: Any?
     
     // MARK: - Initialization
     
     init() {
-        self.recordingEngine = AVAudioEngine()
-        self.url = FileManager.default.temporaryDirectory
-            .appending(component: UUID().uuidString)
-            .appendingPathExtension("wav")
-        
-        print("[SwiftScribeRecorder] Initialized with URL: \(url)")
+        setupAudioEngine()
     }
     
-    deinit {
-        if recordingEngine.isRunning {
-            recordingEngine.stop()
+    private func setupAudioEngine() {
+        NSLog("[SwiftScribeRecorder] Setting up audio engine...")
+        
+        audioEngine = AVAudioEngine()
+        
+        guard let audioEngine = audioEngine else {
+            print("[SwiftScribeRecorder] Failed to create audio engine")
+            return
         }
-        recordingEngine.inputNode.removeTap(onBus: 0)
+        
+        inputNode = audioEngine.inputNode
+        
+        guard inputNode != nil else {
+            print("[SwiftScribeRecorder] Failed to get input node")
+            return
+        }
+        
+        print("[SwiftScribeRecorder] Audio engine setup complete")
+
+        // Observe interruptions and route changes to keep engine healthy
+        let nc = NotificationCenter.default
+        interruptionObserver = nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+            guard let self = self else { return }
+            self.handleInterruption(note)
+        }
+        routeChangeObserver = nc.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
+            guard let self = self else { return }
+            self.handleRouteChange(note)
+        }
+    }
+
+    deinit {
+        if let obs = interruptionObserver { NotificationCenter.default.removeObserver(obs) }
+        if let obs = routeChangeObserver { NotificationCenter.default.removeObserver(obs) }
+    }
+
+    // MARK: - Diagnostics
+    private func logSessionState(prefix: String) {
+        let s = AVAudioSession.sharedInstance()
+        let route = s.currentRoute
+        let inputs = route.inputs.map { "\($0.portType.rawValue):\($0.portName)" }.joined(separator: ", ")
+        let outputs = route.outputs.map { "\($0.portType.rawValue):\($0.portName)" }.joined(separator: ", ")
+        print("[SwiftScribeRecorder] \(prefix) | cat=\(s.category.rawValue) mode=\(s.mode.rawValue) sr=\(s.sampleRate) io=\(s.ioBufferDuration)s otherPlaying=\(s.isOtherAudioPlaying) silenced=\(s.secondaryAudioShouldBeSilencedHint) inputs=[\(inputs)] outputs=[\(outputs)]")
+    }
+
+    private func handleInterruption(_ note: Notification) {
+        guard let info = note.userInfo,
+              let typeValue = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: typeValue) else { return }
+        if type == .began {
+            print("[SwiftScribeRecorder] Interruption began")
+            audioEngine?.pause()
+        } else if type == .ended {
+            print("[SwiftScribeRecorder] Interruption ended – attempting resume if recording")
+            if isRecording {
+                Task { try? await self.resumeAfterInterruption() }
+            }
+        }
+    }
+
+    private func handleRouteChange(_ note: Notification) {
+        print("[SwiftScribeRecorder] Route changed: \(String(describing: note.userInfo))")
+        logSessionState(prefix: "routeChange")
+    }
+
+    private func resumeAfterInterruption() async throws {
+        guard let engine = audioEngine else { return }
+        if !engine.isRunning {
+            print("[SwiftScribeRecorder] Resuming engine after interruption…")
+            try await startEngineWithRetries(primaryProfile: true)
+        }
+    }
+
+    // MARK: - Session/Engine helpers
+    private func configureSession(primaryProfile: Bool) throws {
+        let session = AVAudioSession.sharedInstance()
+        print("[SwiftScribeRecorder] Configuring audio session...")
+        
+        // Use .default mode as per research - this is the correct mode for recording
+        try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+        try session.setActive(true, options: .notifyOthersOnDeactivation)
+        
+        // Validate the session configuration
+        print("[SwiftScribeRecorder] Audio session configured - Category: \(session.category), Mode: \(session.mode)")
+        print("[SwiftScribeRecorder] Hardware sample rate: \(session.sampleRate), channels: \(session.inputNumberOfChannels)")
+        logSessionState(prefix: primaryProfile ? "session primary" : "session recovery")
+    }
+
+    private func installTap(_ inputNode: AVAudioInputNode) throws {
+        print("[SwiftScribeRecorder] Installing tap...")
+        
+        // Use inputFormat(forBus: 0) as per research - this is the correct method
+        let inputFormat = inputNode.inputFormat(forBus: 0)
+        print("[SwiftScribeRecorder] Using input format: sampleRate=\(inputFormat.sampleRate), channels=\(inputFormat.channelCount)")
+        
+        // Validate format before using it
+        guard inputFormat.sampleRate > 0 && inputFormat.channelCount > 0 else {
+            print("[SwiftScribeRecorder] ERROR: Invalid input format - sampleRate: \(inputFormat.sampleRate), channels: \(inputFormat.channelCount)")
+            throw SwiftScribeRecorderError.audioEngineFailed
+        }
+        
+        inputNode.installTap(onBus: 0, bufferSize: 4096, format: inputFormat) { [weak self] buffer, _ in
+            guard let self = self else { return }
+            guard buffer.frameLength > 0 else { return }
+            self.delegate?.recorder(self, didReceiveAudioBuffer: buffer)
+        }
+        print("[SwiftScribeRecorder] Tap installed successfully with format: \(inputFormat)")
+    }
+
+    private func startEngineWithRetries(primaryProfile: Bool) async throws {
+        guard let engine = audioEngine, let input = inputNode else { 
+            print("[SwiftScribeRecorder] ERROR: Audio engine or input node not available")
+            throw SwiftScribeRecorderError.audioEngineFailed 
+        }
+        
+        // Check if engine is already running
+        if engine.isRunning {
+            print("[SwiftScribeRecorder] Engine already running, stopping first...")
+            engine.stop()
+            engine.reset()
+        }
+        
+        print("[SwiftScribeRecorder] Configuring audio session...")
+        // Configure audio session
+        try configureSession(primaryProfile: primaryProfile)
+        
+        print("[SwiftScribeRecorder] Installing audio tap...")
+        // Install tap
+        try installTap(input)
+        
+        print("[SwiftScribeRecorder] Preparing audio engine...")
+        // Prepare engine before starting
+        engine.prepare()
+        
+        print("[SwiftScribeRecorder] Starting audio engine...")
+        // Start engine with immediate error feedback
+        do {
+            try engine.start()
+            print("[SwiftScribeRecorder] Engine started successfully, isRunning=\(engine.isRunning)")
+        } catch {
+            print("[SwiftScribeRecorder] ERROR: Failed to start engine: \(error)")
+            throw error
+        }
     }
     
     // MARK: - Public Methods
     
     func startRecording() async throws {
-        print("[SwiftScribeRecorder] Starting recording session")
+        print("[SwiftScribeRecorder] Starting recording...")
         
-        guard await isAuthorized() else {
-            print("[SwiftScribeRecorder] Recording authorization failed")
-            throw SwiftScribeError.permissionDenied
+        guard let audioEngine = audioEngine, let inputNode = inputNode else {
+            throw SwiftScribeRecorderError.audioEngineFailed
         }
         
-        // Set up audio session for both iOS and macOS
-        do {
-            try setUpAudioSession()
-            print("[SwiftScribeRecorder] Audio session setup completed")
-        } catch {
-            print("[SwiftScribeRecorder] Audio session setup failed: \(error)")
-            throw error
+        guard !isRecording else {
+            print("[SwiftScribeRecorder] Already recording")
+            return
         }
         
-        print("[SwiftScribeRecorder] Audio session set up successfully")
-        
-        // Create audio stream and process it
-        do {
-            let audioStreamSequence = try await audioStream()
-            for await audioData in audioStreamSequence {
-                // Notify delegate of audio buffer
-                delegate?.recorder(self, didProcessAudioBuffer: audioData.buffer)
-            }
-        } catch {
-            print("[SwiftScribeRecorder] Audio streaming failed: \(error)")
-            throw error
-        }
+        // Simple approach like the working SwiftScribe implementation
+        try await startEngineWithRetries(primaryProfile: true)
+        isRecording = true
+        print("[SwiftScribeRecorder] Recording started successfully")
     }
     
     func stopRecording() async throws {
-        print("[SwiftScribeRecorder] Stopping recording session")
+        print("[SwiftScribeRecorder] Stopping recording...")
         
-        // Stop the recording engine if it's running
-        if recordingEngine.isRunning {
-            recordingEngine.stop()
-            print("[SwiftScribeRecorder] Recording engine stopped")
+        guard let audioEngine = audioEngine else {
+            print("[SwiftScribeRecorder] Audio engine not available")
+            return
         }
         
-        // Remove tap safely
-        recordingEngine.inputNode.removeTap(onBus: 0)
+        guard let inputNode = inputNode else {
+            print("[SwiftScribeRecorder] Input node not available")
+            return
+        }
         
-        // Clean up continuation
-        outputContinuation?.finish()
-        outputContinuation = nil
-        print("[SwiftScribeRecorder] Audio stream continuation finished")
+        guard isRecording else {
+            print("[SwiftScribeRecorder] Not currently recording")
+            return
+        }
         
+        // Stop audio engine
+        audioEngine.stop()
+        
+        // Remove tap from input node
+        inputNode.removeTap(onBus: 0)
+        
+        // Deactivate audio session
+        do {
+            try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        } catch {
+            print("[SwiftScribeRecorder] Failed to deactivate audio session: \(error)")
+        }
+        
+        isRecording = false
         print("[SwiftScribeRecorder] Recording stopped successfully")
     }
     
-    func pauseRecording() {
-        print("[SwiftScribeRecorder] Pausing recording")
-        recordingEngine.pause()
-    }
+    // MARK: - Permission Methods
     
-    func resumeRecording() throws {
-        print("[SwiftScribeRecorder] Resuming recording")
-        try recordingEngine.start()
-    }
-    
-    // MARK: - Private Methods
-    
-    #if os(iOS)
-    func setUpAudioSession() throws {
-        let audioSession = AVAudioSession.sharedInstance()
-        try audioSession.setCategory(.playAndRecord, mode: .spokenAudio)
-        try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
-    }
-    #else
-    // macOS audio session setup
-    func setUpAudioSession() throws {
-        print("[SwiftScribeRecorder] Setting up macOS audio session")
-        
-        // Reset recording engine if needed
-        if recordingEngine.isRunning {
-            print("[SwiftScribeRecorder] Stopping recording engine for reset")
-            recordingEngine.stop()
-        }
-        recordingEngine.reset()
-        
-        // Request microphone access
-        switch AVCaptureDevice.authorizationStatus(for: .audio) {
-        case .authorized:
-            print("[SwiftScribeRecorder] Audio access already authorized")
-        case .notDetermined:
-            print("[SwiftScribeRecorder] Audio access not determined, requesting...")
-        // This will be handled by the isAuthorized() check in record()
-        case .denied, .restricted:
-            print("[SwiftScribeRecorder] Audio access denied or restricted")
-            throw SwiftScribeError.permissionDenied
-        @unknown default:
-            print("[SwiftScribeRecorder] Unknown audio authorization status")
-            throw SwiftScribeError.permissionDenied
-        }
-    }
-    #endif
-    
-    private func isAuthorized() async -> Bool {
-        #if os(iOS)
-        let status = AVAudioSession.sharedInstance().recordPermission
-        return status == .granted
-        #else
-        let status = AVCaptureDevice.authorizationStatus(for: .audio)
-        return status == .authorized
-        #endif
-    }
-    
-    private func audioStream() async throws -> AsyncStream<AudioData> {
-        try setupRecordingEngine()
-        
-        recordingEngine.inputNode.installTap(
-            onBus: 0,
-            bufferSize: 4096,
-            format: recordingEngine.inputNode.outputFormat(forBus: 0)
-        ) { [weak self] (buffer, time) in
-            guard let self else { return }
-            self.writeBufferToDisk(buffer: buffer)
-            // Wrap in AudioData to make it Sendable for Swift 6
-            let audioData = AudioData(buffer: buffer, time: time)
-            self.outputContinuation?.yield(audioData)
-        }
-        
-        recordingEngine.prepare()
-        try recordingEngine.start()
-        print("[SwiftScribeRecorder] Recording engine started successfully")
-        
-        return AsyncStream(AudioData.self, bufferingPolicy: .unbounded) { continuation in
-            self.outputContinuation = continuation
+    func checkPermissions() async -> Bool {
+        if #available(iOS 17.0, *) {
+            let permission = AVAudioApplication.shared.recordPermission
+            return permission == .granted
+        } else {
+            let permission = AVAudioSession.sharedInstance().recordPermission
+            return permission == .granted
         }
     }
     
-    private func setupRecordingEngine() throws {
-        print("[SwiftScribeRecorder] Setting up recording engine")
-        
-        // Stop and reset if already running
-        if recordingEngine.isRunning {
-            print("[SwiftScribeRecorder] Stopping existing recording engine")
-            recordingEngine.stop()
-        }
-        
-        // Remove any existing taps first
-        recordingEngine.inputNode.removeTap(onBus: 0)
-        
-        // Reset the engine to clean state
-        recordingEngine.reset()
-        
-        let inputFormat = recordingEngine.inputNode.outputFormat(forBus: 0)
-        print("[SwiftScribeRecorder] Input format: \(inputFormat)")
-        
-        // Create audio file for writing
-        let inputSettings = inputFormat.settings
-        do {
-            self.audioFile = try AVAudioFile(forWriting: url, settings: inputSettings)
-            print("[SwiftScribeRecorder] Audio file created successfully at: \(url)")
-        } catch {
-            print("[SwiftScribeRecorder] Failed to create audio file: \(error)")
-            throw error
-        }
-    }
-    
-    private func writeBufferToDisk(buffer: AVAudioPCMBuffer) {
-        do {
-            try audioFile?.write(from: buffer)
-        } catch {
-            print("[SwiftScribeRecorder] File writing error: \(error)")
-        }
-    }
-    
-    func playRecording() async {
-        guard let audioFile = audioFile else {
-            return
-        }
-        
-        // Stop any existing playback
-        await stopPlaying()
-        
-        // Setup playback engine
-        let playbackEngine = AVAudioEngine()
-        playerNode = AVAudioPlayerNode()
-        guard let playerNode = playerNode else {
-            return
-        }
-        
-        playbackEngine.attach(playerNode)
-        playbackEngine.connect(
-            playerNode,
-            to: playbackEngine.outputNode,
-            format: audioFile.processingFormat
-        )
-        
-        playerNode.scheduleFile(
-            audioFile,
-            at: nil,
-            completionCallbackType: .dataPlayedBack
-        ) { _ in
-            // Playback completed
-        }
-        
-        do {
-            try playbackEngine.start()
-            playerNode.play()
-        } catch {
-            print("[SwiftScribeRecorder] Error starting playback engine: \(error.localizedDescription)")
-        }
-    }
-    
-    func stopPlaying() async {
-        // Stop the player node
-        playerNode?.stop()
-        
-        // Clean up the player node
-        if let playerNode = playerNode {
-            // Note: In a real implementation, you'd need to track the playback engine
-            // For now, we'll just stop the player node
-            self.playerNode = nil
+    func requestPermissions() async -> Bool {
+        if #available(iOS 17.0, *) {
+            return await withCheckedContinuation { continuation in
+                AVAudioApplication.requestRecordPermission { granted in
+                    continuation.resume(returning: granted)
+                }
+            }
+        } else {
+            return await withCheckedContinuation { continuation in
+                AVAudioSession.sharedInstance().requestRecordPermission { granted in
+                    continuation.resume(returning: granted)
+                }
+            }
         }
     }
 }
 
-// MARK: - AudioData Helper
+// MARK: - Error Types
 
-struct AudioData: Sendable {
-    let buffer: AVAudioPCMBuffer
-    let time: AVAudioTime
+enum SwiftScribeRecorderError: Error, LocalizedError {
+    case audioEngineFailed
     
-    init(buffer: AVAudioPCMBuffer, time: AVAudioTime) {
-        self.buffer = buffer
-        self.time = time
+    var errorDescription: String? {
+        switch self {
+        case .audioEngineFailed:
+            return "Audio engine failed to start"
+        }
     }
 }

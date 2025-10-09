@@ -10,12 +10,14 @@ fs.mkdirSync(uploadDir, { recursive: true });
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
 module.exports = {
-  api: {
-    bodyParser: false, // Disable Vercel's default bodyParser to handle multipart forms
+  config: {
+    api: {
+      bodyParser: false, // Disable Vercel's default bodyParser to handle multipart forms
+    },
   },
 };
 
-module.exports = async function (req, res) {
+module.exports = async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method Not Allowed' });
   }

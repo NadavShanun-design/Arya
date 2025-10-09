@@ -1,304 +1,256 @@
 import Foundation
 import Speech
 import AVFoundation
-import SwiftUI
+
+// MARK: - Protocols
 
 protocol SwiftScribeTranscriberDelegate: AnyObject {
-    func transcriber(_ transcriber: SwiftScribeTranscriber, didUpdateTranscript text: String, isFinal: Bool)
+    func transcriber(_ transcriber: SwiftScribeTranscriber, didReceiveTranscription result: SwiftScribeTranscriptionResult)
     func transcriber(_ transcriber: SwiftScribeTranscriber, didEncounterError error: Error)
 }
+
+// MARK: - SwiftScribeTranscriber
 
 class SwiftScribeTranscriber {
     
     // MARK: - Properties
+    
     weak var delegate: SwiftScribeTranscriberDelegate?
     
-    private let inputSequence: AsyncStream<AnalyzerInput>
-    private let inputBuilder: AsyncStream<AnalyzerInput>.Continuation
-    private var transcriber: SpeechTranscriber?
-    private var analyzer: SpeechAnalyzer?
-    private var recognizerTask: Task<(), any Error>?
+    private var speechRecognizer: SFSpeechRecognizer?
+    private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
+    private var recognitionTask: SFSpeechRecognitionTask?
+    private var isTranscribing: Bool = false
     
-    var analyzerFormat: AVAudioFormat?
-    let converter = BufferConverter()
-    var downloadProgress: Progress?
-    
-    var volatileTranscript: AttributedString = ""
-    var finalizedTranscript: AttributedString = ""
-    
-    static let locale = Locale(
-        components: .init(languageCode: .english, script: nil, languageRegion: .unitedStates))
-    
-    // Fallback locales to try when the preferred locale isn't available
-    static let fallbackLocales = [
-        Locale(components: .init(languageCode: .english, script: nil, languageRegion: .unitedStates)),
-        Locale(components: .init(languageCode: .english, script: nil, languageRegion: .unitedKingdom)),
-        Locale(components: .init(languageCode: .english, script: nil, languageRegion: .canada)),
-        Locale(components: .init(languageCode: .english, script: nil, languageRegion: .australia)),
-        Locale(identifier: "en-US"),
-        Locale(identifier: "en"),
-        Locale.current
-    ]
+    // Word count tracking for AI insights
+    private var lastProcessedWordCount = 0
+    private let wordsPerAIInsight = 10
     
     // MARK: - Initialization
     
     init() {
-        print("[SwiftScribeTranscriber] Initializing with locale: \(SwiftScribeTranscriber.locale.identifier)")
-        let (stream, continuation) = AsyncStream<AnalyzerInput>.makeStream()
-        self.inputSequence = stream
-        self.inputBuilder = continuation
+        setupSpeechRecognizer()
     }
     
-    deinit {
-        Task {
-            try? await finishTranscribing()
+    private func setupSpeechRecognizer() {
+        print("[SwiftScribeTranscriber] Setting up speech recognizer...")
+        
+        // Initialize speech recognizer with device locale
+        speechRecognizer = SFSpeechRecognizer(locale: Locale.current)
+        
+        guard let speechRecognizer = speechRecognizer else {
+            print("[SwiftScribeTranscriber] ERROR: Speech recognizer not available for current locale: \(Locale.current.identifier)")
+            print("[SwiftScribeTranscriber] Available locales: \(SFSpeechRecognizer.supportedLocales())")
+            return
+        }
+        
+        if !speechRecognizer.isAvailable {
+            print("[SwiftScribeTranscriber] ERROR: Speech recognizer not available")
+            print("[SwiftScribeTranscriber] Speech recognition may be disabled in Settings > Privacy & Security > Speech Recognition")
+        } else {
+            print("[SwiftScribeTranscriber] Speech recognizer ready for locale: \(speechRecognizer.locale.identifier)")
         }
     }
     
     // MARK: - Public Methods
     
-    func setup() async throws {
-        print("[SwiftScribeTranscriber] Starting transcriber setup...")
+    func startTranscription() async throws {
+        print("[SwiftScribeTranscriber] Starting transcription...")
         
-        transcriber = SpeechTranscriber(
-            locale: SwiftScribeTranscriber.locale,
-            transcriptionOptions: [],
-            reportingOptions: [.volatileResults],
-            attributeOptions: [.audioTimeRange])
-        
-        guard let transcriber else {
-            print("[SwiftScribeTranscriber] ERROR - Failed to create SpeechTranscriber")
-            throw SwiftScribeError.transcriptionFailed
-        }
-        print("[SwiftScribeTranscriber] SpeechTranscriber created successfully")
-        
-        analyzer = SpeechAnalyzer(modules: [transcriber])
-        print("[SwiftScribeTranscriber] SpeechAnalyzer created with transcriber module")
-        
-        do {
-            print("[SwiftScribeTranscriber] Ensuring model is available...")
-            try await ensureModel(transcriber: transcriber, locale: SwiftScribeTranscriber.locale)
-            print("[SwiftScribeTranscriber] Model check completed successfully")
-        } catch let error as SwiftScribeError {
-            print("[SwiftScribeTranscriber] Model setup failed with error: \(error.localizedDescription)")
-            throw error
+        guard let speechRecognizer = speechRecognizer else {
+            throw SwiftScribeTranscriberError.transcriptionFailed
         }
         
-        self.analyzerFormat = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [
-            transcriber
-        ])
-        print("[SwiftScribeTranscriber] Best audio format: \(String(describing: analyzerFormat))")
-        
-        guard analyzerFormat != nil else {
-            print("[SwiftScribeTranscriber] ERROR - No compatible audio format found")
-            throw SwiftScribeError.transcriptionFailed
+        guard speechRecognizer.isAvailable else {
+            throw SwiftScribeTranscriberError.transcriptionFailed
         }
         
-        recognizerTask = Task {
-            print("[SwiftScribeTranscriber] Starting recognition task...")
-            do {
-                print("[SwiftScribeTranscriber] About to start listening for transcription results...")
-                var resultCount = 0
-                for try await case let result in transcriber.results {
-                    resultCount += 1
-                    let text = result.text
-                    
-                    await MainActor.run {
-                        if result.isFinal {
-                            finalizedTranscript += text
-                            volatileTranscript = ""
-                            delegate?.transcriber(self, didUpdateTranscript: String(text.characters), isFinal: true)
-                        } else {
-                            volatileTranscript = text
-                            delegate?.transcriber(self, didUpdateTranscript: String(text.characters), isFinal: false)
-                        }
-                    }
-                }
-                print("[SwiftScribeTranscriber] Recognition task completed normally after \(resultCount) results")
-            } catch {
-                print("[SwiftScribeTranscriber] ERROR - Speech recognition failed: \(error.localizedDescription)")
-                await MainActor.run {
-                    delegate?.transcriber(self, didEncounterError: error)
-                }
-            }
-        }
-        
-        do {
-            try await analyzer?.start(inputSequence: inputSequence)
-            print("[SwiftScribeTranscriber] SpeechAnalyzer started successfully")
-        } catch {
-            print("[SwiftScribeTranscriber] ERROR - Failed to start SpeechAnalyzer: \(error.localizedDescription)")
-            throw error
-        }
-    }
-    
-    func streamAudioToTranscriber(_ buffer: AVAudioPCMBuffer) async throws {
-        guard let analyzerFormat else {
-            print("[SwiftScribeTranscriber] ERROR - No analyzer format available")
-            throw SwiftScribeError.transcriptionFailed
-        }
-        
-        let converted = try self.converter.convertBuffer(buffer, to: analyzerFormat)
-        let input = AnalyzerInput(buffer: converted)
-        inputBuilder.yield(input)
-    }
-    
-    public func finishTranscribing() async throws {
-        print("[SwiftScribeTranscriber] Finishing transcription...")
-        inputBuilder.finish()
-        try await analyzer?.finalizeAndFinishThroughEndOfInput()
-        recognizerTask?.cancel()
-        recognizerTask = nil
-        print("[SwiftScribeTranscriber] Transcription finished and cleaned up")
-    }
-    
-    /// Reset the transcriber for a new recording session
-    public func reset() {
-        print("[SwiftScribeTranscriber] Resetting transcriber - clearing transcripts")
-        volatileTranscript = ""
-        finalizedTranscript = ""
-    }
-}
-
-// MARK: - Model Management
-
-extension SwiftScribeTranscriber {
-    public func ensureModel(transcriber: SpeechTranscriber, locale: Locale) async throws {
-        print("[SwiftScribeTranscriber] Checking model availability for locale: \(locale.identifier)")
-        
-        // First try to download/install any needed assets
-        print("[SwiftScribeTranscriber] Checking for required downloads...")
-        try await downloadIfNeeded(for: transcriber)
-        
-        // Check supported locales
-        let supportedLocales = await SpeechTranscriber.supportedLocales
-        print("[SwiftScribeTranscriber] Found \(supportedLocales.count) supported locales")
-        
-        // If no locales are supported, try fallback approach
-        if supportedLocales.isEmpty {
-            print("[SwiftScribeTranscriber] WARNING - No supported locales found. Trying fallback locales...")
-            
-            // Try each fallback locale
-            for fallbackLocale in SwiftScribeTranscriber.fallbackLocales {
-                print("[SwiftScribeTranscriber] Trying fallback locale: \(fallbackLocale.identifier)")
-                do {
-                    try await reserveLocale(locale: fallbackLocale)
-                    print("[SwiftScribeTranscriber] Successfully allocated fallback locale: \(fallbackLocale.identifier)")
-                    return
-                } catch {
-                    print("[SwiftScribeTranscriber] Fallback locale \(fallbackLocale.identifier) failed: \(error)")
-                    continue
-                }
-            }
-            
-            print("[SwiftScribeTranscriber] All fallback locales failed")
-            throw SwiftScribeError.transcriptionFailed
-        }
-        
-        // Check if preferred locale is supported
-        var localeToUse = locale
-        if await supported(locale: locale) {
-            print("[SwiftScribeTranscriber] Preferred locale is supported: \(locale.identifier)")
-        } else {
-            print("[SwiftScribeTranscriber] Preferred locale not supported, trying fallbacks...")
-            
-            // Try to find a supported fallback locale
-            var foundSupportedLocale = false
-            for fallbackLocale in SwiftScribeTranscriber.fallbackLocales {
-                if await supported(locale: fallbackLocale) {
-                    print("[SwiftScribeTranscriber] Found supported fallback locale: \(fallbackLocale.identifier)")
-                    localeToUse = fallbackLocale
-                    foundSupportedLocale = true
-                    break
-                }
-            }
-            
-            guard foundSupportedLocale else {
-                print("[SwiftScribeTranscriber] ERROR - No supported locale found among fallbacks")
-                throw SwiftScribeError.transcriptionFailed
-            }
-        }
-        
-        if await installed(locale: localeToUse) {
-            print("[SwiftScribeTranscriber] Model already installed for locale: \(localeToUse.identifier)")
-        } else {
-            print("[SwiftScribeTranscriber] Model not installed for locale: \(localeToUse.identifier)")
-        }
-        
-        // Always ensure locale is allocated after installation/download
-        try await reserveLocale(locale: localeToUse)
-    }
-    
-    func supported(locale: Locale) async -> Bool {
-        let supported = await SpeechTranscriber.supportedLocales
-        
-        // Check different locale identifier formats
-        let localeId = locale.identifier
-        let localeBCP47 = locale.identifier(.bcp47)
-        
-        // Check with different formatting approaches
-        let isSupported = supported.contains { supportedLocale in
-            supportedLocale.identifier == localeId ||
-            supportedLocale.identifier(.bcp47) == localeBCP47 ||
-            supportedLocale.identifier == "en-US" ||
-            supportedLocale.identifier(.bcp47) == "en-US"
-        }
-        
-        print("[SwiftScribeTranscriber] Supported locales check - locale: \(localeId), bcp47: \(localeBCP47), supported: \(isSupported)")
-        print("[SwiftScribeTranscriber] All supported locales: \(supported.map { "\($0.identifier) (\($0.identifier(.bcp47)))" })")
-        
-        // If no locales are supported at all, this indicates a system issue
-        if supported.isEmpty {
-            print("[SwiftScribeTranscriber] WARNING - No supported locales found, this may indicate a system configuration issue")
-        }
-        
-        return isSupported
-    }
-    
-    func installed(locale: Locale) async -> Bool {
-        let installed = await Set(SpeechTranscriber.installedLocales)
-        let isInstalled = installed.map { $0.identifier(.bcp47) }.contains(
-            locale.identifier(.bcp47))
-        print("[SwiftScribeTranscriber] Installed locales check - locale: \(locale.identifier), installed: \(isInstalled)")
-        print("[SwiftScribeTranscriber] All installed locales: \(installed.map { $0.identifier(.bcp47) })")
-        return isInstalled
-    }
-    
-    func downloadIfNeeded(for module: SpeechTranscriber) async throws {
-        print("[SwiftScribeTranscriber] Checking if download is needed...")
-        if let downloader = try await AssetInventory.assetInstallationRequest(supporting: [module])
-        {
-            print("[SwiftScribeTranscriber] Download required, starting asset installation...")
-            self.downloadProgress = downloader.progress
-            try await downloader.downloadAndInstall()
-            print("[SwiftScribeTranscriber] Asset download and installation completed")
-        } else {
-            print("[SwiftScribeTranscriber] No download needed")
-        }
-    }
-    
-    func reserveLocale(locale: Locale) async throws {
-        print("[SwiftScribeTranscriber] Checking if locale is already allocated: \(locale.identifier)")
-        let allocated = await AssetInventory.reservedLocales
-        print("[SwiftScribeTranscriber] Currently allocated locales: \(allocated.map { $0.identifier })")
-        
-        if allocated.contains(where: { $0.identifier(.bcp47) == locale.identifier(.bcp47) }) {
-            print("[SwiftScribeTranscriber] Locale already allocated: \(locale.identifier)")
+        guard !isTranscribing else {
+            print("[SwiftScribeTranscriber] Already transcribing")
             return
         }
         
-        print("[SwiftScribeTranscriber] Allocating locale: \(locale.identifier)")
-        try await AssetInventory.reserve(locale: locale)
-        print("[SwiftScribeTranscriber] Locale allocated successfully: \(locale.identifier)")
+        // Create recognition request
+        recognitionRequest = SFSpeechAudioBufferRecognitionRequest()
+        
+        guard let recognitionRequest = recognitionRequest else {
+            throw SwiftScribeTranscriberError.transcriptionFailed
+        }
+        
+        recognitionRequest.shouldReportPartialResults = true
+        recognitionRequest.requiresOnDeviceRecognition = false // Use cloud for better accuracy
+        
+        // Start recognition task
+        recognitionTask = speechRecognizer.recognitionTask(with: recognitionRequest) { [weak self] result, error in
+            guard let self = self else { return }
+            
+            if let error = error {
+                print("[SwiftScribeTranscriber] Recognition error: \(error)")
+                self.delegate?.transcriber(self, didEncounterError: error)
+                return
+            }
+            
+            if let result = result {
+                let transcriptionResult = SwiftScribeTranscriptionResult(
+                    text: result.bestTranscription.formattedString,
+                    isFinal: result.isFinal,
+                    timestamp: Date()
+                )
+                
+                print("[SwiftScribeTranscriber] Transcription: \(transcriptionResult.text) (final: \(transcriptionResult.isFinal))")
+                self.delegate?.transcriber(self, didReceiveTranscription: transcriptionResult)
+                
+                // Trigger AI insight every 10 words
+                self.checkAndTriggerAIInsight(for: result.bestTranscription.formattedString)
+            }
+        }
+        
+        isTranscribing = true
+        print("[SwiftScribeTranscriber] Transcription started successfully")
     }
     
-    func release() async {
-        print("[SwiftScribeTranscriber] Deallocating locales...")
-        let allocated = await AssetInventory.reservedLocales
-        print("[SwiftScribeTranscriber] Allocated locales: \(allocated.map { $0.identifier })")
-        for locale in allocated {
-            await AssetInventory.release(reservedLocale: locale)
+    func stopTranscription() async throws {
+        print("[SwiftScribeTranscriber] Stopping transcription...")
+        
+        recognitionTask?.cancel()
+        recognitionTask = nil
+        recognitionRequest = nil
+        isTranscribing = false
+        
+        print("[SwiftScribeTranscriber] Transcription stopped successfully")
+    }
+    
+    func processAudioBuffer(_ buffer: AVAudioPCMBuffer) async {
+        guard let recognitionRequest = recognitionRequest else { return }
+        
+        // Validate buffer format before appending
+        guard buffer.frameLength > 0 else {
+            print("[SwiftScribeTranscriber] Warning: Empty audio buffer received")
+            return
         }
-        print("[SwiftScribeTranscriber] Deallocation completed")
+        
+        // Check if buffer format is compatible
+        guard buffer.format.sampleRate > 0 && buffer.format.channelCount > 0 else {
+            print("[SwiftScribeTranscriber] Warning: Invalid buffer format - sampleRate: \(buffer.format.sampleRate), channelCount: \(buffer.format.channelCount)")
+            return
+        }
+        
+        // Append audio buffer to recognition request
+        do {
+            recognitionRequest.append(buffer)
+        } catch {
+            print("[SwiftScribeTranscriber] Error appending audio buffer: \(error)")
+            self.delegate?.transcriber(self, didEncounterError: error)
+        }
+    }
+    
+    // MARK: - Permission Methods
+    
+    func checkPermissions() async -> (audioPermission: Bool, speechPermission: Bool, allGranted: Bool) {
+        let audioPermission: Bool
+        if #available(iOS 17.0, *) {
+            audioPermission = AVAudioApplication.shared.recordPermission == .granted
+        } else {
+            audioPermission = AVAudioSession.sharedInstance().recordPermission == .granted
+        }
+        let speechPermission = SFSpeechRecognizer.authorizationStatus() == .authorized
+        
+        return (
+            audioPermission: audioPermission,
+            speechPermission: speechPermission,
+            allGranted: audioPermission && speechPermission
+        )
+    }
+    
+    func requestPermissions() async -> (audioPermission: Bool, speechPermission: Bool, allGranted: Bool) {
+        // Request audio permission
+        let audioPermission: Bool
+        if #available(iOS 17.0, *) {
+            audioPermission = await withCheckedContinuation { continuation in
+                AVAudioApplication.requestRecordPermission { granted in
+                    continuation.resume(returning: granted)
+                }
+            }
+        } else {
+            audioPermission = await withCheckedContinuation { continuation in
+                AVAudioSession.sharedInstance().requestRecordPermission { granted in
+                    continuation.resume(returning: granted)
+                }
+            }
+        }
+        
+        // Request speech recognition permission
+        let speechPermission = await withCheckedContinuation { continuation in
+            SFSpeechRecognizer.requestAuthorization { status in
+                continuation.resume(returning: status == .authorized)
+            }
+        }
+        
+        return (
+            audioPermission: audioPermission,
+            speechPermission: speechPermission,
+            allGranted: audioPermission && speechPermission
+        )
+    }
+    
+    // MARK: - Word Count Based AI Insight Triggering
+    
+    private func checkAndTriggerAIInsight(for text: String) {
+        let words = text.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }
+        let currentWordCount = words.count
+        
+        print("[SwiftScribeTranscriber] Current word count: \(currentWordCount), last processed: \(lastProcessedWordCount)")
+        
+        // Check if we've added enough new words to trigger an AI insight
+        if currentWordCount >= lastProcessedWordCount + wordsPerAIInsight {
+            // Extract the new words since last processing
+            let startIndex = max(0, lastProcessedWordCount)
+            let endIndex = min(words.count, startIndex + wordsPerAIInsight)
+            let newWords = Array(words[startIndex..<endIndex])
+            let newText = newWords.joined(separator: " ")
+            
+            print("[SwiftScribeTranscriber] Triggering AI insight for \(newWords.count) new words: '\(newText)'")
+            
+            // Update the last processed count
+            lastProcessedWordCount = endIndex
+            
+            // Send AI insight trigger event
+            DispatchQueue.main.async {
+                // Create a custom event for AI insight trigger
+                let aiTriggerEvent = [
+                    "type": "aiInsightTrigger",
+                    "text": newText,
+                    "wordCount": newWords.count,
+                    "timestamp": Date().timeIntervalSince1970
+                ] as [String : Any]
+                
+                // Use NotificationCenter to communicate with SwiftScribeBridge
+                NotificationCenter.default.post(name: NSNotification.Name("SwiftScribeAIInsightTrigger"), object: aiTriggerEvent)
+            }
+        }
+    }
+    
+    func resetWordCount() {
+        lastProcessedWordCount = 0
+        print("[SwiftScribeTranscriber] Word count reset")
+    }
+}
+
+// MARK: - Error Types
+
+enum SwiftScribeTranscriberError: Error, LocalizedError {
+    case transcriptionFailed
+    case permissionDenied
+    case audioEngineFailed
+    
+    var errorDescription: String? {
+        switch self {
+        case .transcriptionFailed:
+            return "Transcription failed"
+        case .permissionDenied:
+            return "Required permissions not granted"
+        case .audioEngineFailed:
+            return "Audio engine failed to start"
+        }
     }
 }

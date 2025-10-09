@@ -2,335 +2,9 @@ import Foundation
 import React
 import Speech
 import AVFoundation
-import SwiftUI
-
-@objc(SwiftScribeBridge)
-class SwiftScribeBridge: RCTEventEmitter {
-    
-    // MARK: - Properties
-    private var transcriber: SwiftScribeTranscriber?
-    private var recorder: SwiftScribeRecorder?
-    private var diarizer: SwiftScribeDiarizer?
-    private var aiQueue: AIInsightQueue?
-    
-    // Real-time event emission
-    override func supportedEvents() -> [String]! {
-        return [
-            "onTranscriptionStart",
-            "onTranscriptionUpdate", 
-            "onTranscriptionFinal",
-            "onSpeakerChange",
-            "onAIInsight",
-            "onRecordingStateChange",
-            "onError"
-        ]
-    }
-    
-    // MARK: - React Native Bridge Methods
-    
-    @objc func startTranscription(_ resolve: @escaping RCTPromiseResolveBlock,
-                                rejecter reject: @escaping RCTPromiseRejectBlock) {
-        print("[SwiftScribeBridge] Starting transcription...")
-        
-        Task {
-            do {
-                // Initialize components
-                try await initializeComponents()
-                
-                // Start recording and transcription
-                try await startRecording()
-                
-                // Send success event
-                sendEvent(withName: "onRecordingStateChange", body: [
-                    "isRecording": true,
-                    "timestamp": Date().timeIntervalSince1970
-                ])
-                
-                resolve(["success": true, "message": "Transcription started"])
-            } catch {
-                print("[SwiftScribeBridge] Error starting transcription: \(error)")
-                reject("TRANSCRIPTION_ERROR", error.localizedDescription, error)
-            }
-        }
-    }
-    
-    @objc func stopTranscription(_ resolve: @escaping RCTPromiseResolveBlock,
-                               rejecter reject: @escaping RCTPromiseRejectBlock) {
-        print("[SwiftScribeBridge] Stopping transcription...")
-        
-        Task {
-            do {
-                // Stop recording and finalize transcription
-                try await stopRecording()
-                
-                // Send success event
-                sendEvent(withName: "onRecordingStateChange", body: [
-                    "isRecording": false,
-                    "timestamp": Date().timeIntervalSince1970
-                ])
-                
-                resolve(["success": true, "message": "Transcription stopped"])
-            } catch {
-                print("[SwiftScribeBridge] Error stopping transcription: \(error)")
-                reject("TRANSCRIPTION_ERROR", error.localizedDescription, error)
-            }
-        }
-    }
-    
-    @objc func generateAIInsight(_ sentence: String,
-                               resolver resolve: @escaping RCTPromiseResolveBlock,
-                               rejecter reject: @escaping RCTPromiseRejectBlock) {
-        print("[SwiftScribeBridge] Generating AI insight for: \(sentence)")
-        
-        Task {
-            do {
-                let insight = try await generateMedicalInsight(for: sentence)
-                
-                // Send insight event
-                sendEvent(withName: "onAIInsight", body: [
-                    "sentence": sentence,
-                    "insight": insight,
-                    "timestamp": Date().timeIntervalSince1970
-                ])
-                
-                resolve(["insight": insight])
-            } catch {
-                print("[SwiftScribeBridge] Error generating AI insight: \(error)")
-                reject("AI_ERROR", error.localizedDescription, error)
-            }
-        }
-    }
-    
-    @objc func checkPermissions(_ resolve: @escaping RCTPromiseResolveBlock,
-                              rejecter reject: @escaping RCTPromiseRejectBlock) {
-        print("[SwiftScribeBridge] Checking permissions...")
-        
-        Task {
-            let audioPermission = await checkAudioPermission()
-            let speechPermission = await checkSpeechPermission()
-            
-            resolve([
-                "audioPermission": audioPermission,
-                "speechPermission": speechPermission,
-                "allGranted": audioPermission && speechPermission
-            ])
-        }
-    }
-    
-    @objc func requestPermissions(_ resolve: @escaping RCTPromiseResolveBlock,
-                                rejecter reject: @escaping RCTPromiseRejectBlock) {
-        print("[SwiftScribeBridge] Requesting permissions...")
-        
-        Task {
-            do {
-                let audioGranted = try await requestAudioPermission()
-                let speechGranted = try await requestSpeechPermission()
-                
-                resolve([
-                    "audioPermission": audioGranted,
-                    "speechPermission": speechGranted,
-                    "allGranted": audioGranted && speechGranted
-                ])
-            } catch {
-                reject("PERMISSION_ERROR", error.localizedDescription, error)
-            }
-        }
-    }
-    
-    // MARK: - Private Methods
-    
-    private func initializeComponents() async throws {
-        print("[SwiftScribeBridge] Initializing components...")
-        
-        // Initialize transcriber
-        transcriber = SwiftScribeTranscriber()
-        transcriber?.delegate = self
-        
-        // Initialize recorder
-        recorder = SwiftScribeRecorder()
-        recorder?.delegate = self
-        
-        // Initialize diarizer
-        diarizer = SwiftScribeDiarizer()
-        diarizer?.delegate = self
-        
-        // Initialize AI queue
-        aiQueue = AIInsightQueue()
-        aiQueue?.delegate = self
-        
-        // Set up transcriber
-        try await transcriber?.setup()
-        
-        print("[SwiftScribeBridge] Components initialized successfully")
-    }
-    
-    private func startRecording() async throws {
-        print("[SwiftScribeBridge] Starting recording...")
-        
-        guard let recorder = recorder else {
-            throw SwiftScribeError.componentNotInitialized
-        }
-        
-        try await recorder.startRecording()
-        
-        sendEvent(withName: "onTranscriptionStart", body: [
-            "timestamp": Date().timeIntervalSince1970
-        ])
-    }
-    
-    private func stopRecording() async throws {
-        print("[SwiftScribeBridge] Stopping recording...")
-        
-        guard let recorder = recorder else {
-            throw SwiftScribeError.componentNotInitialized
-        }
-        
-        try await recorder.stopRecording()
-    }
-    
-    private func generateMedicalInsight(for sentence: String) async throws -> String {
-        // For now, return a placeholder. We'll implement Foundation Models integration later
-        let insights = [
-            "Consider asking your doctor about this medication's side effects.",
-            "This sounds like an important point to discuss further with your healthcare provider.",
-            "You might want to ask about alternative treatment options.",
-            "This is worth bringing up in your next appointment.",
-            "Consider asking for clarification on this medical term."
-        ]
-        
-        // Simulate processing delay
-        try await Task.sleep(nanoseconds: 500_000_000) // 0.5 seconds
-        
-        return insights.randomElement() ?? "This is an important point to discuss with your doctor."
-    }
-    
-    // MARK: - Permission Methods
-    
-    private func checkAudioPermission() async -> Bool {
-        switch AVAudioSession.sharedInstance().recordPermission {
-        case .granted:
-            return true
-        case .denied, .undetermined:
-            return false
-        @unknown default:
-            return false
-        }
-    }
-    
-    private func checkSpeechPermission() async -> Bool {
-        switch SFSpeechRecognizer.authorizationStatus() {
-        case .authorized:
-            return true
-        case .denied, .restricted, .notDetermined:
-            return false
-        @unknown default:
-            return false
-        }
-    }
-    
-    private func requestAudioPermission() async throws -> Bool {
-        return await withCheckedContinuation { continuation in
-            AVAudioSession.sharedInstance().requestRecordPermission { granted in
-                continuation.resume(returning: granted)
-            }
-        }
-    }
-    
-    private func requestSpeechPermission() async throws -> Bool {
-        return await withCheckedContinuation { continuation in
-            SFSpeechRecognizer.requestAuthorization { status in
-                continuation.resume(returning: status == .authorized)
-            }
-        }
-    }
-}
-
-// MARK: - SwiftScribeTranscriberDelegate
-
-extension SwiftScribeBridge: SwiftScribeTranscriberDelegate {
-    func transcriber(_ transcriber: SwiftScribeTranscriber, didUpdateTranscript text: String, isFinal: Bool) {
-        print("[SwiftScribeBridge] Transcript update: \(text) (final: \(isFinal))")
-        
-        let eventName = isFinal ? "onTranscriptionFinal" : "onTranscriptionUpdate"
-        sendEvent(withName: eventName, body: [
-            "text": text,
-            "isFinal": isFinal,
-            "timestamp": Date().timeIntervalSince1970
-        ])
-        
-        // Queue AI insight for finalized sentences
-        if isFinal {
-            aiQueue?.enqueueSentence(text)
-        }
-    }
-    
-    func transcriber(_ transcriber: SwiftScribeTranscriber, didEncounterError error: Error) {
-        print("[SwiftScribeBridge] Transcriber error: \(error)")
-        sendEvent(withName: "onError", body: [
-            "error": error.localizedDescription,
-            "component": "transcriber",
-            "timestamp": Date().timeIntervalSince1970
-        ])
-    }
-}
-
-// MARK: - SwiftScribeRecorderDelegate
-
-extension SwiftScribeBridge: SwiftScribeRecorderDelegate {
-    func recorder(_ recorder: SwiftScribeRecorder, didProcessAudioBuffer buffer: AVAudioPCMBuffer) {
-        // Forward audio buffer to diarizer
-        Task {
-            await diarizer?.processAudioBuffer(buffer)
-        }
-    }
-    
-    func recorder(_ recorder: SwiftScribeRecorder, didEncounterError error: Error) {
-        print("[SwiftScribeBridge] Recorder error: \(error)")
-        sendEvent(withName: "onError", body: [
-            "error": error.localizedDescription,
-            "component": "recorder",
-            "timestamp": Date().timeIntervalSince1970
-        ])
-    }
-}
-
-// MARK: - SwiftScribeDiarizerDelegate
-
-extension SwiftScribeBridge: SwiftScribeDiarizerDelegate {
-    func diarizer(_ diarizer: SwiftScribeDiarizer, didDetectSpeaker speaker: SwiftScribeSpeaker) {
-        print("[SwiftScribeBridge] Speaker detected: \(speaker.name)")
-        
-        sendEvent(withName: "onSpeakerChange", body: [
-            "speakerId": speaker.id,
-            "speakerName": speaker.name,
-            "confidence": speaker.confidence,
-            "timestamp": Date().timeIntervalSince1970
-        ])
-    }
-}
-
-// MARK: - AIInsightQueueDelegate
-
-extension SwiftScribeBridge: AIInsightQueueDelegate {
-    func aiQueue(_ queue: AIInsightQueue, didGenerateInsight insight: String, for sentence: String) {
-        print("[SwiftScribeBridge] AI insight generated: \(insight)")
-        
-        sendEvent(withName: "onAIInsight", body: [
-            "sentence": sentence,
-            "insight": insight,
-            "timestamp": Date().timeIntervalSince1970
-        ])
-    }
-    
-    func aiQueue(_ queue: AIInsightQueue, didEncounterError error: Error, for sentence: String) {
-        print("[SwiftScribeBridge] AI queue error for sentence '\(sentence)': \(error)")
-        // Don't send error events for AI failures - they're not critical
-    }
-}
 
 // MARK: - Error Types
-
-enum SwiftScribeError: Error, LocalizedError {
+enum SwiftScribeBridgeError: Error, LocalizedError {
     case componentNotInitialized
     case permissionDenied
     case transcriptionFailed
@@ -347,5 +21,442 @@ enum SwiftScribeError: Error, LocalizedError {
         case .aiGenerationFailed:
             return "AI insight generation failed"
         }
+    }
+}
+
+@objc(SwiftScribeBridge)
+class SwiftScribeBridge: RCTEventEmitter, SwiftScribeTranscriberDelegate, SwiftScribeRecorderDelegate, SwiftScribeDiarizerDelegate, AIInsightQueueDelegate {
+    
+    
+    // MARK: - Properties
+    
+    private var transcriber: SwiftScribeTranscriber?
+    private var recorder: SwiftScribeRecorder?
+    private var diarizer: SwiftScribeDiarizer?
+    private var aiInsightQueue: AIInsightQueue?
+    
+    // MARK: - Initialization
+    
+    override init() {
+        super.init()
+        setupComponents()
+        
+        // Listen for word-count based AI insight triggers
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleAIInsightTrigger(_:)),
+            name: NSNotification.Name("SwiftScribeAIInsightTrigger"),
+            object: nil
+        )
+    }
+    
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+    
+    private func setupComponents() {
+        // Initialize transcriber
+        transcriber = SwiftScribeTranscriber()
+        transcriber?.delegate = self
+        
+        // Initialize recorder
+        recorder = SwiftScribeRecorder()
+        recorder?.delegate = self
+        
+        // Initialize diarizer
+        diarizer = SwiftScribeDiarizer()
+        diarizer?.delegate = self
+        
+        // Initialize AI insight queue
+        aiInsightQueue = AIInsightQueue()
+        aiInsightQueue?.delegate = self
+        
+        print("[SwiftScribeBridge] Components initialized successfully")
+    }
+    
+    // MARK: - Profile Context Management
+    
+    @objc func setProfileContext(_ profileContext: String, 
+                                resolver resolve: @escaping RCTPromiseResolveBlock, 
+                                rejecter reject: @escaping RCTPromiseRejectBlock) {
+        print("[SwiftScribeBridge] Setting profile context: \(profileContext)")
+        
+        // Store the profile context for use in AI insights
+        UserDefaults.standard.set(profileContext, forKey: "user_profile_context")
+        
+        // Verify it was stored correctly
+        if let stored = UserDefaults.standard.string(forKey: "user_profile_context") {
+            print("[SwiftScribeBridge] Profile context stored successfully: \(stored)")
+        } else {
+            print("[SwiftScribeBridge] ERROR: Failed to store profile context")
+        }
+        
+        resolve(["success": true, "message": "Profile context set successfully"])
+    }
+    
+    // MARK: - RCTEventEmitter Required Methods
+    
+    override func supportedEvents() -> [String] {
+        return [
+            "onTranscriptionUpdate",
+            "onSpeakerUpdate", 
+            "onAIInsightUpdate",
+            "onRecordingStateChange",
+            "onError"
+        ]
+    }
+    
+    // MARK: - React Native Methods
+    
+    @objc func startTranscription(_ resolve: @escaping RCTPromiseResolveBlock,
+                                  rejecter reject: @escaping RCTPromiseRejectBlock) {
+        let debugId = UUID().uuidString.prefix(8)
+        let startTime = Date()
+        print("[SwiftScribeBridge][\(debugId)] Starting transcription...")
+        
+        // Ensure we're on the main queue for promise resolution
+        DispatchQueue.main.async {
+            Task {
+                do {
+                    print("[SwiftScribeBridge][\(debugId)] Checking component initialization...")
+                    // Check if components are initialized
+                    guard let transcriber = self.transcriber, let recorder = self.recorder else {
+                        print("[SwiftScribeBridge][\(debugId)] ERROR: Components not initialized")
+                        print("[SwiftScribeBridge][\(debugId)] Transcriber: \(self.transcriber != nil)")
+                        print("[SwiftScribeBridge][\(debugId)] Recorder: \(self.recorder != nil)")
+                        throw SwiftScribeBridgeError.componentNotInitialized
+                    }
+                    print("[SwiftScribeBridge][\(debugId)] Components initialized successfully")
+                    
+                    // Check permissions first
+                    print("[SwiftScribeBridge][\(debugId)] Checking permissions...")
+                    let permissions = await transcriber.checkPermissions()
+                    print("[SwiftScribeBridge][\(debugId)] Permission check result: audio=\(permissions.audioPermission), speech=\(permissions.speechPermission), all=\(permissions.allGranted)")
+                    
+                    if permissions.allGranted {
+                        print("[SwiftScribeBridge][\(debugId)] Permissions already granted")
+                    } else {
+                        print("[SwiftScribeBridge][\(debugId)] Requesting permissions...")
+                        let requestedPermissions = await transcriber.requestPermissions()
+                        print("[SwiftScribeBridge][\(debugId)] Permission request result: audio=\(requestedPermissions.audioPermission), speech=\(requestedPermissions.speechPermission), all=\(requestedPermissions.allGranted)")
+                        guard requestedPermissions.allGranted else {
+                            print("[SwiftScribeBridge][\(debugId)] ERROR: Permissions denied after request")
+                            throw SwiftScribeBridgeError.permissionDenied
+                        }
+                        print("[SwiftScribeBridge][\(debugId)] Permissions granted")
+                    }
+                    
+                    // Start transcription - immediate error feedback
+                    print("[SwiftScribeBridge][\(debugId)] Starting transcriber...")
+                    do {
+                        try await transcriber.startTranscription()
+                        print("[SwiftScribeBridge][\(debugId)] Transcriber started successfully")
+                        
+                        // Reset word count for AI insights
+                        transcriber.resetWordCount()
+                    } catch {
+                        print("[SwiftScribeBridge][\(debugId)] ERROR: Transcriber failed to start: \(error)")
+                        throw error
+                    }
+                    
+                    // Start recording - immediate error feedback
+                    print("[SwiftScribeBridge][\(debugId)] Starting recorder...")
+                    do {
+                        try await recorder.startRecording()
+                        print("[SwiftScribeBridge][\(debugId)] Recorder started successfully")
+                    } catch {
+                        print("[SwiftScribeBridge][\(debugId)] ERROR: Recorder failed to start: \(error)")
+                        throw error
+                    }
+                    
+                    let duration = Date().timeIntervalSince(startTime)
+                    print("[SwiftScribeBridge][\(debugId)] All components started successfully in \(duration)s")
+                    
+                    // Send success event on main queue
+                    DispatchQueue.main.async {
+                        self.sendEvent(withName: "onRecordingStateChange", body: [
+                            "isRecording": true,
+                            "timestamp": Date().timeIntervalSince1970,
+                            "debugId": String(debugId),
+                            "duration": duration
+                        ])
+                        
+                        resolve(["success": true, "message": "Transcription started", "debugId": String(debugId), "duration": duration])
+                    }
+                } catch {
+                    let duration = Date().timeIntervalSince(startTime)
+                    print("[SwiftScribeBridge][\(debugId)] ERROR starting transcription after \(duration)s: \(error)")
+                    print("[SwiftScribeBridge][\(debugId)] Error type: \(type(of: error))")
+                    print("[SwiftScribeBridge][\(debugId)] Error description: \(error.localizedDescription)")
+                    if let nsError = error as NSError? {
+                        print("[SwiftScribeBridge][\(debugId)] Error domain: \(nsError.domain), code: \(nsError.code)")
+                        print("[SwiftScribeBridge][\(debugId)] Error userInfo: \(nsError.userInfo)")
+                    }
+                    
+                    DispatchQueue.main.async {
+                        self.sendEvent(withName: "onError", body: [
+                            "error": error.localizedDescription,
+                            "component": "SwiftScribeBridge",
+                            "timestamp": Date().timeIntervalSince1970,
+                            "debugId": String(debugId),
+                            "duration": duration,
+                            "errorType": String(describing: type(of: error))
+                        ])
+                        reject("TRANSCRIPTION_ERROR", error.localizedDescription, error)
+                    }
+                }
+            }
+        }
+    }
+    
+    @objc func stopTranscription(_ resolve: @escaping RCTPromiseResolveBlock,
+                                 rejecter reject: @escaping RCTPromiseRejectBlock) {
+        print("[SwiftScribeBridge] Stopping transcription...")
+        
+        DispatchQueue.main.async {
+            Task {
+                do {
+                    // Check if components are initialized
+                    guard let transcriber = self.transcriber, let recorder = self.recorder else {
+                        throw SwiftScribeBridgeError.componentNotInitialized
+                    }
+                    
+                    // Stop recording
+                    try await recorder.stopRecording()
+                    print("[SwiftScribeBridge] Recorder stopped")
+                    
+                    // Stop transcription
+                    try await transcriber.stopTranscription()
+                    print("[SwiftScribeBridge] Transcriber stopped")
+                    
+                    // Clear any pending AI tasks
+                    self.aiInsightQueue?.flushQueue()
+                    
+                    // Send success event on main queue
+                    DispatchQueue.main.async {
+                        self.sendEvent(withName: "onRecordingStateChange", body: [
+                            "isRecording": false,
+                            "timestamp": Date().timeIntervalSince1970
+                        ])
+                        
+                        resolve(["success": true, "message": "Transcription stopped"])
+                    }
+                } catch {
+                    print("[SwiftScribeBridge] Error stopping transcription: \(error)")
+                    
+                    DispatchQueue.main.async {
+                        self.sendEvent(withName: "onError", body: [
+                            "error": error.localizedDescription,
+                            "component": "SwiftScribeBridge",
+                            "timestamp": Date().timeIntervalSince1970
+                        ])
+                        reject("STOP_TRANSCRIPTION_ERROR", error.localizedDescription, error)
+                    }
+                }
+            }
+        }
+    }
+    
+    @objc func generateAIInsight(_ sentence: NSString,
+                                 resolver resolve: @escaping RCTPromiseResolveBlock,
+                                 rejecter reject: @escaping RCTPromiseRejectBlock) {
+        print("[SwiftScribeBridge] Generating AI insight for: \(sentence)")
+        
+        DispatchQueue.main.async {
+            Task {
+                // Add sentence to AI insight queue
+                self.aiInsightQueue?.addSentence(sentence as String)
+                
+                resolve(["success": true, "message": "AI insight generation started"])
+            }
+        }
+    }
+    
+    // MARK: - Word Count Based AI Insight Trigger Handler
+    
+    @objc private func handleAIInsightTrigger(_ notification: Notification) {
+        guard let userInfo = notification.object as? [String: Any],
+              let text = userInfo["text"] as? String,
+              let wordCount = userInfo["wordCount"] as? Int else {
+            print("[SwiftScribeBridge] Invalid AI insight trigger notification")
+            return
+        }
+        
+        print("[SwiftScribeBridge] Received AI insight trigger for \(wordCount) words: '\(text)'")
+        
+        // Add to AI insight queue
+        aiInsightQueue?.addSentence(text)
+    }
+    
+    @objc func checkPermissions(_ resolve: @escaping RCTPromiseResolveBlock,
+                               rejecter reject: @escaping RCTPromiseRejectBlock) {
+        print("[SwiftScribeBridge] Checking permissions...")
+        
+        DispatchQueue.main.async {
+            Task {
+                do {
+                    guard let transcriber = self.transcriber else {
+                        let fallback = ["audioPermission": false, "speechPermission": false, "allGranted": false]
+                        print("[SwiftScribeBridge] Transcriber not initialized, using fallback")
+                        DispatchQueue.main.async {
+                            resolve(fallback)
+                        }
+                        return
+                    }
+                    
+                    let permissions = await transcriber.checkPermissions()
+                    let result = [
+                        "audioPermission": permissions.audioPermission,
+                        "speechPermission": permissions.speechPermission,
+                        "allGranted": permissions.allGranted
+                    ]
+                    print("[SwiftScribeBridge] Permissions result: \(result)")
+                    
+                    DispatchQueue.main.async {
+                        resolve(result)
+                    }
+                } catch {
+                    print("[SwiftScribeBridge] Error checking permissions: \(error)")
+                    let fallback = ["audioPermission": false, "speechPermission": false, "allGranted": false]
+                    DispatchQueue.main.async {
+                        resolve(fallback)
+                    }
+                }
+            }
+        }
+    }
+    
+    @objc func requestPermissions(_ resolve: @escaping RCTPromiseResolveBlock,
+                                 rejecter reject: @escaping RCTPromiseRejectBlock) {
+        print("[SwiftScribeBridge] Requesting permissions...")
+        
+        DispatchQueue.main.async {
+            Task {
+                do {
+                    guard let transcriber = self.transcriber else {
+                        let fallback = ["audioPermission": false, "speechPermission": false, "allGranted": false]
+                        print("[SwiftScribeBridge] Transcriber not initialized, using fallback")
+                        DispatchQueue.main.async {
+                            resolve(fallback)
+                        }
+                        return
+                    }
+                    
+                    let permissions = await transcriber.requestPermissions()
+                    let result = [
+                        "audioPermission": permissions.audioPermission,
+                        "speechPermission": permissions.speechPermission,
+                        "allGranted": permissions.allGranted
+                    ]
+                    print("[SwiftScribeBridge] Request permissions result: \(result)")
+                    
+                    DispatchQueue.main.async {
+                        resolve(result)
+                    }
+                } catch {
+                    print("[SwiftScribeBridge] Error requesting permissions: \(error)")
+                    let fallback = ["audioPermission": false, "speechPermission": false, "allGranted": false]
+                    DispatchQueue.main.async {
+                        resolve(fallback)
+                    }
+                }
+            }
+        }
+    }
+    
+    @objc func testBridge(_ resolve: @escaping RCTPromiseResolveBlock,
+                          rejecter reject: @escaping RCTPromiseRejectBlock) {
+        print("[SwiftScribeBridge] testBridge called")
+        DispatchQueue.main.async {
+            resolve(["success": true, "message": "SwiftScribeBridge is reachable!"])
+        }
+    }
+    
+    // MARK: - Static Methods
+    
+    override static func requiresMainQueueSetup() -> Bool {
+        return true
+    }
+    
+    // MARK: - SwiftScribeTranscriberDelegate
+    
+    func transcriber(_ transcriber: SwiftScribeTranscriber, didReceiveTranscription result: SwiftScribeTranscriptionResult) {
+        print("[SwiftScribeBridge] Received transcription: \(result.text) (final: \(result.isFinal))")
+        
+        sendEvent(withName: "onTranscriptionUpdate", body: [
+            "text": result.text,
+            "isFinal": result.isFinal,
+            "timestamp": result.timestamp.timeIntervalSince1970
+        ])
+        
+        if result.isFinal {
+            // Add sentence to AI insight queue
+            aiInsightQueue?.addSentence(result.text)
+        }
+    }
+    
+    func transcriber(_ transcriber: SwiftScribeTranscriber, didEncounterError error: Error) {
+        print("[SwiftScribeBridge] Transcriber error: \(error)")
+        
+        sendEvent(withName: "onError", body: [
+            "error": error.localizedDescription,
+            "component": "SwiftScribeTranscriber",
+            "timestamp": Date().timeIntervalSince1970
+        ])
+    }
+    
+    // MARK: - SwiftScribeRecorderDelegate
+    
+    func recorder(_ recorder: SwiftScribeRecorder, didReceiveAudioBuffer buffer: AVAudioPCMBuffer) {
+        // Forward audio buffer to transcriber and diarizer
+        Task {
+            await transcriber?.processAudioBuffer(buffer)
+            await diarizer?.processAudioBuffer(buffer)
+        }
+    }
+    
+    func recorder(_ recorder: SwiftScribeRecorder, didEncounterError error: Error) {
+        print("[SwiftScribeBridge] Recorder error: \(error)")
+        
+        sendEvent(withName: "onError", body: [
+            "error": error.localizedDescription,
+            "component": "SwiftScribeRecorder",
+            "timestamp": Date().timeIntervalSince1970
+        ])
+    }
+    
+    // MARK: - SwiftScribeDiarizerDelegate
+    
+    func diarizer(_ diarizer: SwiftScribeDiarizer, didDetectSpeaker speaker: SwiftScribeSpeaker) {
+        print("[SwiftScribeBridge] Speaker detected: \(speaker.name) (confidence: \(speaker.confidence))")
+        
+        sendEvent(withName: "onSpeakerUpdate", body: [
+            "speakerId": speaker.id,
+            "speakerName": speaker.name,
+            "confidence": speaker.confidence,
+            "timestamp": Date().timeIntervalSince1970
+        ])
+    }
+    
+    // MARK: - AIInsightQueueDelegate
+    
+    func aiInsightQueue(_ queue: AIInsightQueue, didGenerateInsight insight: SwiftScribeAIInsight) {
+        print("[SwiftScribeBridge] AI insight generated: \(insight.insight)")
+        
+        sendEvent(withName: "onAIInsightUpdate", body: [
+            "sentence": insight.sentence,
+            "insight": insight.insight,
+            "timestamp": insight.timestamp.timeIntervalSince1970
+        ])
+    }
+    
+    func aiInsightQueue(_ queue: AIInsightQueue, didEncounterError error: Error, forSentence sentence: String) {
+        print("[SwiftScribeBridge] AI insight error for sentence '\(sentence)': \(error)")
+        
+        sendEvent(withName: "onError", body: [
+            "error": error.localizedDescription,
+            "component": "AIInsightQueue",
+            "timestamp": Date().timeIntervalSince1970
+        ])
     }
 }

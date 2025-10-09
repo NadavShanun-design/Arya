@@ -1,163 +1,168 @@
 import Foundation
 
+// MARK: - Protocols
+
 protocol AIInsightQueueDelegate: AnyObject {
-    func aiQueue(_ queue: AIInsightQueue, didGenerateInsight insight: String, for sentence: String)
-    func aiQueue(_ queue: AIInsightQueue, didEncounterError error: Error, for sentence: String)
+    func aiInsightQueue(_ queue: AIInsightQueue, didGenerateInsight insight: SwiftScribeAIInsight)
+    func aiInsightQueue(_ queue: AIInsightQueue, didEncounterError error: Error, forSentence sentence: String)
 }
+
+// MARK: - AIInsightQueue
 
 class AIInsightQueue {
     
     // MARK: - Properties
+    
     weak var delegate: AIInsightQueueDelegate?
     
-    private var processingQueue: [String] = []
-    private var isProcessing = false
-    private let maxQueueSize = 10 // Prevent queue from growing too large
+    private var sentenceQueue: [String] = []
+    private var isProcessing: Bool = false
+    private let queue = DispatchQueue(label: "com.arya.aiInsightQueue", qos: .userInitiated)
     
     // MARK: - Public Methods
     
-    func enqueueSentence(_ sentence: String) {
-        print("[AIInsightQueue] Enqueueing sentence: \(sentence.prefix(50))...")
-        
-        // Prevent queue from growing too large
-        if processingQueue.count >= maxQueueSize {
-            print("[AIInsightQueue] Queue full, dropping oldest sentence")
-            processingQueue.removeFirst()
+    func addSentence(_ sentence: String) {
+        queue.async {
+            self.sentenceQueue.append(sentence)
+            self.processNextSentence()
         }
-        
-        processingQueue.append(sentence)
-        processNext()
     }
     
-    func clear() {
-        print("[AIInsightQueue] Clearing queue")
-        processingQueue.removeAll()
-        isProcessing = false
+    func flushQueue() {
+        queue.async {
+            self.sentenceQueue.removeAll()
+            self.isProcessing = false
+        }
     }
     
     // MARK: - Private Methods
     
-    private func processNext() {
-        guard !isProcessing, !processingQueue.isEmpty else { return }
+    private func processNextSentence() {
+        guard !isProcessing, !sentenceQueue.isEmpty else { return }
         
         isProcessing = true
-        let sentence = processingQueue.removeFirst()
-        
-        print("[AIInsightQueue] Processing sentence: \(sentence.prefix(50))...")
+        let sentence = sentenceQueue.removeFirst()
         
         Task {
             do {
-                let insight = try await generateMedicalInsight(for: sentence)
-                
+                let insight = try await generateInsight(for: sentence)
                 await MainActor.run {
-                    delegate?.aiQueue(self, didGenerateInsight: insight, for: sentence)
+                    self.delegate?.aiInsightQueue(self, didGenerateInsight: insight)
                 }
-                
-                print("[AIInsightQueue] Generated insight for sentence: \(sentence.prefix(50))...")
             } catch {
-                print("[AIInsightQueue] Error generating insight for sentence '\(sentence)': \(error)")
-                
                 await MainActor.run {
-                    delegate?.aiQueue(self, didEncounterError: error, for: sentence)
+                    self.delegate?.aiInsightQueue(self, didEncounterError: error, forSentence: sentence)
                 }
             }
             
-            isProcessing = false
-            processNext() // Process next in queue
+            queue.async {
+                self.isProcessing = false
+                self.processNextSentence() // Process the next one
+            }
         }
     }
     
-    private func generateMedicalInsight(for sentence: String) async throws -> String {
-        // Simulate AI processing delay
-        try await Task.sleep(nanoseconds: 1_000_000_000) // 1 second
+    private func generateInsight(for sentence: String) async throws -> SwiftScribeAIInsight {
+        print("[AIInsightQueue] Generating AI insight for: \(sentence)")
         
-        // For now, return contextual insights based on keywords
-        // In the full implementation, this would use Foundation Models
-        
-        let insights = generateContextualInsights(for: sentence)
-        return insights.randomElement() ?? "This is an important point to discuss with your doctor."
-    }
-    
-    private func generateContextualInsights(for sentence: String) -> [String] {
-        let lowercased = sentence.lowercased()
-        
-        // Medical condition insights
-        if lowercased.contains("blood pressure") || lowercased.contains("hypertension") {
-            return [
-                "📊 Your blood pressure discussion is important. Consider asking about target ranges and monitoring frequency.",
-                "💊 Blood pressure management often involves lifestyle changes. Ask about dietary recommendations and exercise guidelines.",
-                "⚠️ Blood pressure medications can have side effects. Ask your doctor about what to watch for."
-            ]
+        // Get API base URL from config
+        guard let apiBaseUrl = getApiBaseUrl() else {
+            throw NSError(domain: "AIInsightQueue", code: 1, userInfo: [NSLocalizedDescriptionKey: "API base URL not available"])
         }
         
-        if lowercased.contains("medication") || lowercased.contains("drug") || lowercased.contains("pill") {
-            return [
-                "💊 Make sure to ask about medication timing, frequency, and potential side effects.",
-                "⚠️ Always inform your doctor about all medications you're taking to avoid interactions.",
-                "📝 Consider asking about generic alternatives if cost is a concern."
-            ]
-        }
+        // Create request
+        let url = URL(string: "\(apiBaseUrl)/api/ai")!
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Arya-iOS-App/1.0.0", forHTTPHeaderField: "User-Agent")
         
-        if lowercased.contains("pain") || lowercased.contains("ache") {
-            return [
-                "🩺 Pain assessment is crucial. Ask about pain scales, triggers, and relief methods.",
-                "💊 Pain management strategies vary. Ask about both medication and non-medication options.",
-                "📊 Consider tracking your pain levels and triggers to share with your doctor."
-            ]
-        }
+           // Get document context (this would be passed from React Native)
+           let documentContext = getDocumentContext()
+           let profileContext = getProfileContext()
+           
+           // Create enhanced prompt with both document and profile context
+           let combinedContext = "\(documentContext)\n\n\(profileContext)"
+           let enhancedPrompt = createEnhancedPrompt(sentence: sentence, context: combinedContext)
         
-        if lowercased.contains("test") || lowercased.contains("lab") || lowercased.contains("blood") {
-            return [
-                "🧪 Lab results can be complex. Ask your doctor to explain what each test means for your health.",
-                "📊 Consider asking about normal ranges and what your specific results indicate.",
-                "⏰ Ask about follow-up testing schedules and when you should expect results."
-            ]
-        }
-        
-        if lowercased.contains("exercise") || lowercased.contains("activity") || lowercased.contains("fitness") {
-            return [
-                "🏃 Exercise recommendations should be personalized. Ask about safe activities for your condition.",
-                "💪 Consider asking about gradual progression and warning signs to watch for.",
-                "🎯 Ask about specific exercises that would benefit your health condition."
-            ]
-        }
-        
-        if lowercased.contains("diet") || lowercased.contains("food") || lowercased.contains("eating") {
-            return [
-                "🥗 Dietary changes can significantly impact your health. Ask for specific recommendations.",
-                "📊 Consider asking about portion sizes, meal timing, and foods to avoid.",
-                "🍎 Ask about working with a nutritionist if dietary changes are complex."
-            ]
-        }
-        
-        if lowercased.contains("side effect") || lowercased.contains("adverse") {
-            return [
-                "⚠️ Side effects should be reported promptly. Ask about what's normal vs. concerning.",
-                "📞 Consider asking about when to call the office vs. when to seek emergency care.",
-                "💊 Ask about strategies to minimize side effects while maintaining treatment effectiveness."
-            ]
-        }
-        
-        if lowercased.contains("appointment") || lowercased.contains("follow-up") {
-            return [
-                "📅 Follow-up care is important. Ask about the next steps and when to return.",
-                "📝 Consider asking what you should monitor between appointments.",
-                "📞 Ask about when to call with questions or concerns."
-            ]
-        }
-        
-        // Generic insights for any medical conversation
-        return [
-            "💡 This sounds like an important point. Consider asking for clarification if anything is unclear.",
-            "📝 You might want to take notes on this discussion for future reference.",
-            "❓ Don't hesitate to ask questions if you need more information.",
-            "🔄 Consider asking your doctor to repeat important instructions.",
-            "📋 You may want to ask for written materials about this topic.",
-            "⏰ Ask about timelines and what to expect in the coming weeks or months.",
-            "🏠 Consider asking about home care instructions or modifications.",
-            "👥 Ask if family members should be involved in your care plan.",
-            "💰 Consider asking about insurance coverage and costs if relevant.",
-            "🎯 Ask about specific goals for your treatment plan."
+        // Create request body
+        let requestBody: [String: Any] = [
+            "prompt": sentence, // Send the original sentence, not the enhanced prompt
+            "context": "medical_conversation_with_documents",
+            "patientProfile": combinedContext, // Send profile context as patientProfile
+            "timestamp": Date().timeIntervalSince1970
         ]
+        
+        do {
+            request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
+            print("[AIInsightQueue] Request body prepared: prompt='\(sentence)', patientProfile='\(combinedContext)'")
+        } catch {
+            throw NSError(domain: "AIInsightQueue", code: 2, userInfo: [NSLocalizedDescriptionKey: "Failed to serialize request body: \(error.localizedDescription)"])
+        }
+        
+        print("[AIInsightQueue] Making API request to: \(url)")
+        
+        // Make API request
+        let (data, response) = try await URLSession.shared.data(for: request)
+        
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw NSError(domain: "AIInsightQueue", code: 3, userInfo: [NSLocalizedDescriptionKey: "Invalid response type"])
+        }
+        
+        print("[AIInsightQueue] API response status: \(httpResponse.statusCode)")
+        
+        guard httpResponse.statusCode == 200 else {
+            let errorMessage = String(data: data, encoding: .utf8) ?? "Unknown error"
+            throw NSError(domain: "AIInsightQueue", code: httpResponse.statusCode, userInfo: [NSLocalizedDescriptionKey: "API request failed with status \(httpResponse.statusCode): \(errorMessage)"])
+        }
+        
+        // Parse response
+        guard let responseData = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let insightText = responseData["text"] as? String else {
+            throw NSError(domain: "AIInsightQueue", code: 4, userInfo: [NSLocalizedDescriptionKey: "Failed to parse API response"])
+        }
+        
+        print("[AIInsightQueue] AI insight generated successfully: \(insightText)")
+        
+        return SwiftScribeAIInsight(sentence: sentence, insight: insightText, timestamp: Date())
+    }
+    
+    private func getApiBaseUrl() -> String? {
+        // Get API base URL from React Native config
+        // This should match the URL from app.json extra.apiUrl
+        return "https://arya-6-iau9xh1im-nadav-shanun-s-projects.vercel.app"
+    }
+    
+       private func getDocumentContext() -> String {
+           // For now, return a placeholder context
+           // In a real implementation, this would communicate with React Native to get document context
+           return "Patient has uploaded medical documents with information about conditions, medications, and allergies."
+       }
+       
+       private func getProfileContext() -> String {
+           // Get the actual profile context from UserDefaults (set by React Native)
+           if let profileContext = UserDefaults.standard.string(forKey: "user_profile_context"), !profileContext.isEmpty {
+               print("[AIInsightQueue] Using actual profile context from React Native: \(profileContext)")
+               return profileContext
+           } else {
+               print("[AIInsightQueue] No profile context found, using placeholder")
+               // Also log all UserDefaults keys to debug
+               let allKeys = UserDefaults.standard.dictionaryRepresentation().keys
+               print("[AIInsightQueue] Available UserDefaults keys: \(Array(allKeys))")
+               return "No patient profile data available. Please complete your health profile for personalized insights."
+           }
+       }
+    
+    private func createEnhancedPrompt(sentence: String, context: String) -> String {
+        return """
+        Context: \(context)
+        
+        User: \(sentence)
+        
+        Please respond as a medical assistant with the above context in mind.
+        If the user mentions symptoms or conditions that relate to their medical history,
+        provide relevant advice based on their documented information.
+        Keep responses concise and helpful.
+        """
     }
 }

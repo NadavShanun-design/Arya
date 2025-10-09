@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Text, ViewStyle } from 'react-native';
-import { g } from '@/theme/style-variables';
+import { useTheme } from '@/providers/ThemeProvider';
 
 type Props = {
   text: string;
@@ -9,8 +9,10 @@ type Props = {
   onHide?: () => void;
 };
 
-export const Snackbar: React.FC<Props> = ({ text, color = g.neutral900, visible, onHide }) => {
+export const Snackbar: React.FC<Props> = ({ text, color, visible, onHide }) => {
+  const { colors: g } = useTheme();
   const opacity = useRef(new Animated.Value(0)).current;
+  
   useEffect(() => {
     if (visible) {
       Animated.timing(opacity, { toValue: 1, duration: 180, useNativeDriver: true }).start(() => {
@@ -35,13 +37,13 @@ export const Snackbar: React.FC<Props> = ({ text, color = g.neutral900, visible,
           paddingVertical: 12,
           paddingHorizontal: 16,
           borderRadius: 10,
-          backgroundColor: '#ffffff',
+          backgroundColor: g.white,
         } as ViewStyle),
         g.cardShadow as ViewStyle,
         { opacity },
       ]}
     >
-      <Text style={[g.bodyMedium, { color }]}>{text}</Text>
+      <Text style={[g.bodyMedium, { color: color || g.neutral800 }]}>{text}</Text>
     </Animated.View>
   );
 };

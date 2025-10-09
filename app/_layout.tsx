@@ -16,6 +16,11 @@ import { queryClient } from '@/lib/query';
 import { ActivityIndicator, View, Platform } from 'react-native';
 import { ConnectivityOverlay } from '@/components/ConnectivityOverlay';
 import { useEffect } from 'react';
+import { ThemeProvider } from '@/providers/ThemeProvider';
+import { SupabaseAuthProvider } from '@/providers/SupabaseAuthProvider';
+
+// Import push notification fix to prevent NativeEventEmitter errors
+import '@/lib/PushNotificationFix';
 
 export default function RootLayout() {
   const [fontsLoaded] = useFonts({
@@ -39,15 +44,20 @@ export default function RootLayout() {
   }
 
   return (
-    <QueryClientProvider client={queryClient}>
-      {/* Connection diagnostics: prints device/platform, Expo URL, and reload hints */}
-      <ConnectionDiagnostics />
-      <ConnectivityOverlay />
-      <Stack screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="index" />
-        <Stack.Screen name="(app)" />
-      </Stack>
-    </QueryClientProvider>
+    <ThemeProvider>
+      <SupabaseAuthProvider>
+        <QueryClientProvider client={queryClient}>
+          {/* Connection diagnostics: prints device/platform, Expo URL, and reload hints */}
+          <ConnectionDiagnostics />
+          <ConnectivityOverlay />
+          <Stack screenOptions={{ headerShown: false }}>
+            <Stack.Screen name="index" />
+            <Stack.Screen name="(auth)" />
+            <Stack.Screen name="(app)" />
+          </Stack>
+        </QueryClientProvider>
+      </SupabaseAuthProvider>
+    </ThemeProvider>
   );
 }
 

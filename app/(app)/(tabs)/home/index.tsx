@@ -1,6 +1,6 @@
 import React from 'react';
 import { ScrollView, View, Text, Pressable } from 'react-native';
-import { g } from '@/theme/style-variables';
+import { useTheme } from '@/providers/ThemeProvider';
 import TopBar from '@/components/TopBar';
 import Card from '@/components/Card';
 import MaskedGradient from '@/components/MaskedGradient';
@@ -9,22 +9,26 @@ import { useRouter } from 'expo-router';
 import VitalChip from '@/components/VitalChip';
 import { BottomNav } from '@/components/BottomNav';
 
-const Section: React.FC<{ title: string; onPress?: () => void }> = ({ title, onPress }) => (
-  <Card>
-    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-      <Text style={[g.titleXSmall, { color: g.neutral700 }]}>{title}</Text>
-      <Pressable onPress={onPress} hitSlop={8}>
-        <Ionicons name="chevron-forward" size={18} color={g.neutral500} />
-      </Pressable>
-    </View>
-    <View style={{ height: 8 }} />
-    <View>
-      <Text style={[g.bodyMedium, { color: g.neutral600 }]}>—</Text>
-    </View>
-  </Card>
-);
+const Section: React.FC<{ title: string; onPress?: () => void }> = ({ title, onPress }) => {
+  const { colors: g } = useTheme();
+  return (
+    <Card>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <Text style={[g.titleXSmall, { color: g.neutral700 }]}>{title}</Text>
+        <Pressable onPress={onPress} hitSlop={8}>
+          <Ionicons name="chevron-forward" size={18} color={g.neutral500} />
+        </Pressable>
+      </View>
+      <View style={{ height: 8 }} />
+      <View>
+        <Text style={[g.bodyMedium, { color: g.neutral600 }]}>—</Text>
+      </View>
+    </Card>
+  );
+};
 
 export default function HomeScreen() {
+  const { colors: g } = useTheme();
   const router = useRouter();
   const goSettings = () => router.push('/(app)/(tabs)/settings');
   const vitals = [

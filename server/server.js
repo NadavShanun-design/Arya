@@ -23,6 +23,15 @@ const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
 app.get('/', (_req, res) => res.send('OK'));
 
+// Health check endpoint
+app.get('/health', (_req, res) => {
+  res.json({
+    status: 'healthy',
+    timestamp: new Date().toISOString(),
+    uptime: process.uptime()
+  });
+});
+
 // Debug: env and readiness (does not leak key)
 app.get('/debug', (_req, res) => {
   const hasKey = Boolean(process.env.OPENAI_API_KEY && process.env.OPENAI_API_KEY.startsWith('sk-'));
@@ -35,7 +44,7 @@ app.get('/debug', (_req, res) => {
   });
 });
 
-app.post('/transcribe', upload.single('file'), async (req, res) => {
+app.post('/transcribe', upload.single('audio'), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'file missing' });
   if (!process.env.OPENAI_API_KEY) {
     console.error('[transcribe] missing OPENAI_API_KEY');
@@ -74,7 +83,7 @@ app.post('/transcribe', upload.single('file'), async (req, res) => {
     if (!r1?.text) throw new Error('empty');
     const ms = Date.now() - t0;
     console.log('[transcribe] ok', { requestId, model: modelPrimary, ms, sessionId, index });
-    res.json({ model: modelPrimary, text: r1.text, ms, sessionId, index, requestId });
+    res.json({ model: modelPrimary, transcript: r1.text, ms, sessionId, index, requestId });
   } catch (e1) {
     const e1msg = e1?.response?.data || e1?.message || String(e1);
     console.warn('[transcribe] primary failed', { requestId, sessionId, index, error: e1msg });
@@ -83,7 +92,7 @@ app.post('/transcribe', upload.single('file'), async (req, res) => {
       if (!r2?.text) throw new Error('empty');
       const ms = Date.now() - t0;
       console.log('[transcribe] fallback ok', { requestId, model: modelFallback, ms, sessionId, index });
-      res.json({ model: modelFallback, text: r2.text, note: 'fallback used', ms, sessionId, index, requestId });
+      res.json({ model: modelFallback, transcript: r2.text, note: 'fallback used', ms, sessionId, index, requestId });
     } catch (e2) {
       const e2msg = e2?.response?.data || e2?.message || String(e2);
       console.error('[transcribe] failed', { requestId, sessionId, index, error: e2msg });

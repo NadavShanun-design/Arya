@@ -39,11 +39,9 @@
       </dict>
     </array>
     <key>CFBundleVersion</key>
-    <string>15</string>
+    <string>16</string>
     <key>ITSAppUsesNonExemptEncryption</key>
     <false/>
-    <key>LSMinimumSystemVersion</key>
-    <string>17.0</string>
     <key>LSRequiresIPhoneOS</key>
     <true/>
     <key>NSAppTransportSecurity</key>
@@ -57,6 +55,16 @@
     <string>Allow CardioClue.ly to access your microphone to record conversations.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>CardioClue.ly uses speech recognition to transcribe your medical conversations.</string>
+    <key>NSHealthShareUsageDescription</key>
+    <string>CardioClue.ly reads your health data to provide personalized medical insights and context for AI responses.</string>
+    <key>NSHealthUpdateUsageDescription</key>
+    <string>CardioClue.ly may write health data to help track your medical conversations and insights.</string>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>CardioClue.ly needs access to your photo library to allow you to upload medical documents and images for AI analysis.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>CardioClue.ly needs access to your camera to capture medical documents and images for AI analysis.</string>
+    <key>NSDocumentsFolderUsageDescription</key>
+    <string>CardioClue.ly needs access to your documents to import medical files and reports for AI analysis.</string>
     <key>NSUserActivityTypes</key>
     <array>
       <string>$(PRODUCT_BUNDLE_IDENTIFIER).expo.index_route</string>

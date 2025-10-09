@@ -1,6 +1,6 @@
 import React from 'react';
 import { Platform, Pressable, Text, View, ActivityIndicator, ViewStyle } from 'react-native';
-import { g } from '@/theme/style-variables';
+import { useTheme } from '@/providers/ThemeProvider';
 
 type ButtonProps = {
   title: string;
@@ -19,9 +19,10 @@ export const Button: React.FC<ButtonProps> = ({
   variant = 'primary',
   style,
 }) => {
+  const { colors: g } = useTheme();
   const isPrimary = variant === 'primary';
-  const backgroundColor = isPrimary ? g.primaryBlue : g.neutral150;
-  const textColor = isPrimary ? g.white : g.neutral700;
+  const backgroundColor = isPrimary ? g.primaryBlue : g.neutral200;
+  const textColor = isPrimary ? g.black : g.neutral700;
   const shadowStyle = g.buttonShadow as ViewStyle;
 
   return (
@@ -33,8 +34,8 @@ export const Button: React.FC<ButtonProps> = ({
         {
           backgroundColor,
           opacity: pressed && Platform.OS !== 'ios' ? 0.96 : 1,
-          paddingVertical: g.ms(14),
-          paddingHorizontal: g.ms(20),
+          paddingVertical: 14,
+          paddingHorizontal: 20,
           borderRadius: 50,
           alignItems: 'center',
           justifyContent: 'center',

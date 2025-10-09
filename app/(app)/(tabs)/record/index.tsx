@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, ScrollView, Pressable, Modal, Platform, Alert } from 'react-native';
-import { g } from '@/theme/style-variables';
+import { useTheme } from '@/providers/ThemeProvider';
 import TopBar from '@/components/TopBar';
 import MicButton from '@/components/MicButton';
 import { Ionicons } from '@expo/vector-icons';
@@ -15,11 +15,18 @@ import SwiftScribeManager, {
   RecordingStateUpdate,
   ErrorUpdate 
 } from '@/lib/SwiftScribeManager';
+import ErrorPreventionSystem from '@/lib/ErrorPreventionSystem';
+import FallbackTranscriptionManager from '@/lib/FallbackTranscriptionManager';
+import SwiftScribeLogger from '@/lib/SwiftScribeLogger';
+import SwiftScribeDebugger from '@/lib/SwiftScribeDebugger';
+import ErrorBoundary from '@/lib/ErrorBoundary';
+import { transcriptService } from '@/services/TranscriptService';
 
 type Message = { id: string; text: string; sentence?: string; timestamp?: Date };
 type Speaker = { id: string; name: string; confidence: number };
 
 export default function RecordTab() {
+  const { colors: g } = useTheme();
   const [state, setState] = useState<'idle' | 'listening' | 'processing'>('idle');
   const [messages, setMessages] = useState<Message[]>([]);
   const [transcript, setTranscript] = useState<string[]>([]);
@@ -32,14 +39,24 @@ export default function RecordTab() {
   const [speakers, setSpeakers] = useState<Speaker[]>([]);
   const [currentSpeaker, setCurrentSpeaker] = useState<Speaker | null>(null);
   const [isSwiftScribeAvailable, setIsSwiftScribeAvailable] = useState(false);
+  const [fallbackManager] = useState(() => new FallbackTranscriptionManager(getApiBaseUrl()));
+  const [debugInfo, setDebugInfo] = useState<any>(null);
   const scrollRef = useRef<ScrollView | null>(null);
+  const transcriptScrollRef = useRef<ScrollView | null>(null);
   const apiBase = getApiBaseUrl();
   
-  // Debug logging
+  // Debug logging with error reporting
   const pushDebug = (line: string) => {
     try {
       setDebugLines((prev) => [...prev.slice(-80), `${new Date().toISOString().slice(11,19)} ${line}`]);
-    } catch {}
+      
+      // Report errors to prevention system
+      if (line.includes('ERROR') || line.includes('Error') || line.includes('Failed')) {
+        ErrorPreventionSystem.reportError('RecordTab', line, 'medium');
+      }
+    } catch (error) {
+      ErrorPreventionSystem.reportError('RecordTab', `Debug logging failed: ${error}`, 'low');
+    }
   };
 
   // MARK: - SwiftScribe Event Handlers
@@ -112,6 +129,20 @@ export default function RecordTab() {
 
     // Check if SwiftScribe is available
     checkSwiftScribeAvailability();
+    
+    // Run comprehensive system diagnostics
+    SwiftScribeLogger.runSystemDiagnostics();
+    
+    // Run enhanced debugging
+    SwiftScribeDebugger.runFullDiagnostics().then(debugInfo => {
+      SwiftScribeLogger.info('RecordTab', 'Full debug info collected:', debugInfo);
+      setDebugInfo(debugInfo);
+      
+      // Test SwiftScribeBridge methods
+      SwiftScribeDebugger.testSwiftScribeBridge().then(testResults => {
+        SwiftScribeLogger.info('RecordTab', 'SwiftScribeBridge test results:', testResults);
+      });
+    });
 
     return () => {
       pushDebug('[SwiftScribe] Cleaning up event listeners...');
@@ -126,10 +157,27 @@ export default function RecordTab() {
 
   const checkSwiftScribeAvailability = async () => {
     try {
+      SwiftScribeLogger.info('RecordTab', 'Checking SwiftScribe availability...');
       const permissions = await SwiftScribeManager.checkPermissions();
-      setIsSwiftScribeAvailable(permissions.allGranted);
-      pushDebug(`[SwiftScribe] Available: ${permissions.allGranted}`);
+      const isAvailable = permissions.allGranted;
+      setIsSwiftScribeAvailable(isAvailable);
+      
+      SwiftScribeLogger.info('RecordTab', `SwiftScribe availability check result: ${isAvailable}`, {
+        audioPermission: permissions.audioPermission,
+        speechPermission: permissions.speechPermission,
+        allGranted: permissions.allGranted
+      });
+      
+      pushDebug(`[SwiftScribe] Available: ${isAvailable}`);
+      
+      if (!isAvailable) {
+        SwiftScribeLogger.warn('RecordTab', 'SwiftScribe not available - will use fallback system', {
+          audioPermission: permissions.audioPermission,
+          speechPermission: permissions.speechPermission
+        });
+      }
     } catch (error) {
+      SwiftScribeLogger.error('RecordTab', 'Error checking SwiftScribe availability', error);
       pushDebug(`[SwiftScribe] Not available: ${error}`);
       setIsSwiftScribeAvailable(false);
     }
@@ -141,6 +189,16 @@ export default function RecordTab() {
     return () => clearTimeout(t);
   }, [messages]);
 
+  // Auto-scroll transcript display when live transcript updates
+  useEffect(() => {
+    if (liveTranscript || transcript.length > 0) {
+      const t = setTimeout(() => {
+        transcriptScrollRef.current?.scrollToEnd({ animated: true });
+      }, 100);
+      return () => clearTimeout(t);
+    }
+  }, [liveTranscript, transcript]);
+
   const mergedLastSentence = useMemo(() => {
     // For SwiftScribe, we show the current live transcript or the last finalized sentence
     if (liveTranscript.trim()) {
@@ -151,24 +209,71 @@ export default function RecordTab() {
 
   // MARK: - SwiftScribe Recording Functions
 
-  const startSwiftScribeRecording = async () => {
-    try {
-      pushDebug('[SwiftScribe] Starting recording...');
-      await SwiftScribeManager.startTranscription();
-      pushDebug('[SwiftScribe] Recording started successfully');
-    } catch (error) {
-      pushDebug(`[SwiftScribe] Error starting recording: ${error}`);
-      throw error;
-    }
-  };
+    const startSwiftScribeRecording = async () => {
+      const debugId = Math.random().toString(36).substr(2, 9);
+      const startTime = Date.now();
+      
+      try {
+        SwiftScribeLogger.info('RecordTab', `[${debugId}] Starting SwiftScribe recording...`, {
+          timestamp: startTime,
+          currentState: state,
+          isSwiftScribeAvailable
+        });
+        pushDebug(`[SwiftScribe][${debugId}] Starting recording...`);
+        
+        SwiftScribeLogger.debug('RecordTab', `[${debugId}] Calling SwiftScribeManager.startTranscription()...`);
+        const result = await SwiftScribeManager.startTranscription();
+        SwiftScribeLogger.info('RecordTab', `[${debugId}] SwiftScribeManager.startTranscription() returned:`, result);
+        
+        if (result.success) {
+          const duration = Date.now() - startTime;
+          pushDebug(`[SwiftScribe][${debugId}] Recording started successfully in ${duration}ms`);
+          SwiftScribeLogger.info('RecordTab', `[${debugId}] SwiftScribe recording started successfully`, {
+            duration,
+            result
+          });
+          setState('listening');
+        } else {
+          const errorMsg = result.message || 'Failed to start SwiftScribe recording';
+          SwiftScribeLogger.error('RecordTab', `[${debugId}] SwiftScribe start failed`, errorMsg, result);
+          throw new Error(errorMsg);
+        }
+      } catch (error) {
+        const duration = Date.now() - startTime;
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        pushDebug(`[SwiftScribe][${debugId}] Error starting recording after ${duration}ms: ${errorMessage}`);
+        SwiftScribeLogger.error('RecordTab', `[${debugId}] SwiftScribe recording start error`, error, {
+          duration,
+          errorType: error?.constructor?.name,
+          errorMessage,
+          errorStack: error instanceof Error ? error.stack : undefined,
+          currentState: state
+        });
+        ErrorPreventionSystem.reportError('RecordTab', `SwiftScribe start failed: ${errorMessage}`, 'high', error instanceof Error ? error.stack : undefined);
+        throw error;
+      }
+    };
 
   const stopSwiftScribeRecording = async () => {
     try {
+      SwiftScribeLogger.info('RecordTab', 'Stopping SwiftScribe recording...');
       pushDebug('[SwiftScribe] Stopping recording...');
-      await SwiftScribeManager.stopTranscription();
-      pushDebug('[SwiftScribe] Recording stopped successfully');
-          } catch (error) {
-      pushDebug(`[SwiftScribe] Error stopping recording: ${error}`);
+      
+      const result = await SwiftScribeManager.stopTranscription();
+      
+      if (result.success) {
+        pushDebug('[SwiftScribe] Recording stopped successfully');
+        SwiftScribeLogger.info('RecordTab', 'SwiftScribe recording stopped successfully');
+      } else {
+        const errorMsg = result.message || 'Failed to stop SwiftScribe recording';
+        SwiftScribeLogger.error('RecordTab', 'SwiftScribe stop failed', errorMsg);
+        throw new Error(errorMsg);
+      }
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      pushDebug(`[SwiftScribe] Error stopping recording: ${errorMessage}`);
+      SwiftScribeLogger.error('RecordTab', 'SwiftScribe recording stop error', error);
+      ErrorPreventionSystem.reportError('RecordTab', `SwiftScribe stop failed: ${errorMessage}`, 'high', error instanceof Error ? error.stack : undefined);
       throw error;
     }
   };
@@ -176,6 +281,74 @@ export default function RecordTab() {
   // Old AI processing function removed - now handled by SwiftScribe
 
   // Old uploadChunk function removed - now handled by SwiftScribe
+
+        const onMicDown = async () => {
+    // Prevent multiple simultaneous starts
+    if (state === 'listening' || state === 'processing') {
+      pushDebug('[SwiftScribe] Already recording or processing, ignoring mic down');
+              return;
+            }
+
+    try {
+      pushDebug('[SwiftScribe] Microphone button pressed - starting recording');
+      setShowTranscript(false);
+      setState('processing'); // Set processing state immediately
+      
+      if (!isSwiftScribeAvailable) {
+        pushDebug('[Fallback] SwiftScribe not available, using fallback system');
+        
+        // Use fallback system
+        const result = await fallbackManager.startTranscription();
+        if (result.success) {
+          setState('listening');
+          pushDebug('[Fallback] Recording started successfully');
+        } else {
+          setState('idle'); // Reset state on failure
+          throw new Error(result.message || 'Fallback recording failed');
+        }
+        return;
+      }
+      
+      // Start SwiftScribe recording
+      await startSwiftScribeRecording();
+      pushDebug('[SwiftScribe] Recording started successfully');
+    } catch (error) {
+      pushDebug(`[Error] Failed to start recording: ${error}`);
+      setState('idle'); // Always reset state on error
+      ErrorPreventionSystem.reportError('RecordTab', `Recording start failed: ${error}`, 'high');
+      Alert.alert('Recording Error', `Failed to start recording: ${error}`);
+    }
+  };
+
+  const onMicUp = async () => {
+    try {
+      if (state !== 'listening') {
+        pushDebug('[SwiftScribe] No recording active, ignoring mic up');
+        return; // ignore if not recording
+      }
+      
+      pushDebug('[SwiftScribe] Microphone button released - stopping recording');
+      setState('processing'); // Set processing state while stopping
+      
+      if (!isSwiftScribeAvailable) {
+        // Use fallback system
+        const result = await fallbackManager.stopTranscription();
+        pushDebug('[Fallback] Recording stopped successfully');
+        return;
+      }
+      
+      // Stop SwiftScribe recording
+      await stopSwiftScribeRecording();
+      pushDebug('[SwiftScribe] Recording stopped successfully');
+      
+    } catch (error) {
+      pushDebug(`[Error] Failed to stop recording: ${error}`);
+      ErrorPreventionSystem.reportError('RecordTab', `Recording stop failed: ${error}`, 'high');
+      Alert.alert('Recording Error', `Failed to stop recording: ${error}`);
+    } finally {
+      setState('idle'); // Always reset state
+    }
+  };
 
   const onMicToggle = async () => {
     if (state === 'idle') {
@@ -187,23 +360,27 @@ export default function RecordTab() {
 
   const lastSentence = mergedLastSentence;
 
-  function pushDebug(line: string) {
-    try {
-      setDebugLines((prev) => [...prev.slice(-80), `${new Date().toISOString().slice(11,19)} ${line}`]);
-    } catch {}
-  }
-
   return (
+    <ErrorBoundary
+      onError={(error, errorInfo) => {
+        SwiftScribeLogger.critical('RecordTab', 'Error boundary caught error', {
+          error: error.message,
+          stack: error.stack,
+          componentStack: errorInfo.componentStack,
+        });
+        ErrorPreventionSystem.reportError('RecordTab', `Error boundary: ${error.message}`, 'critical', error.stack);
+      }}
+    >
     <View style={{ flex: 1, backgroundColor: g.neutral150 }}>
       <View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
         <TopBar title="Visit Recorder" />
       </View>
 
-      {/* Transcript peek (last sentence) */}
+      {/* Transcript peek (last sentence) with auto-scroll */}
       <Pressable onPress={() => setShowTranscript(true)} style={{ paddingHorizontal: 16 }}>
         <View style={{ backgroundColor: g.white, borderRadius: 12, padding: 12, ...g.cardShadow }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-          <Text style={[g.bodySmall, { color: g.neutral500 }]}>Transcript (last sentence)</Text>
+          <Text style={[g.bodySmall, { color: g.neutral500 }]}>Live Transcript</Text>
             {currentSpeaker && (
               <View style={{ backgroundColor: g.primaryBlue + '20', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 12 }}>
                 <Text style={[g.bodySmall, { color: g.primaryBlue, fontSize: 11 }]}>
@@ -212,9 +389,16 @@ export default function RecordTab() {
               </View>
             )}
           </View>
-          <Text style={[g.bodyMedium, { color: g.neutral800 }]} numberOfLines={2}>
-            {lastSentence || '—'}
-          </Text>
+          <ScrollView 
+            ref={transcriptScrollRef}
+            style={{ maxHeight: 60 }}
+            showsVerticalScrollIndicator={false}
+            nestedScrollEnabled={true}
+          >
+            <Text style={[g.bodyMedium, { color: g.neutral800, lineHeight: 22 }]}>
+              {lastSentence || '—'}
+            </Text>
+          </ScrollView>
         </View>
       </Pressable>
       
@@ -285,9 +469,37 @@ export default function RecordTab() {
 
         {/* Save Button */}
         <Pressable 
-          onPress={() => {
+          onPress={async () => {
             if (transcript.length > 0 || messages.length > 0) {
-              Alert.alert('Save Visit', 'Visit transcript and insights saved!');
+              try {
+                // Extract AI insights from messages
+                const aiInsights = messages.map(msg => msg.text);
+                
+                // Calculate duration if we have start time
+                const duration = state === 'idle' && transcript.length > 0 ? 
+                  (Date.now() - (Date.now() - 60000)) : undefined; // Mock duration for now
+                
+                // Save to transcript service
+                const savedTranscript = await transcriptService.saveConversationTranscript(
+                  transcript,
+                  aiInsights,
+                  duration
+                );
+                
+                if (savedTranscript) {
+                  Alert.alert('Visit Saved', 'Visit transcript and insights saved successfully!');
+                  // Clear current session
+                  setTranscript([]);
+                  setMessages([]);
+                  setLiveTranscript('');
+                  setCurrentPartialSentence('');
+                } else {
+                  Alert.alert('Save Error', 'Failed to save visit transcript.');
+                }
+              } catch (error) {
+                console.error('Error saving visit:', error);
+                Alert.alert('Save Error', 'Failed to save visit transcript.');
+              }
             } else {
               Alert.alert('Nothing to Save', 'Start recording to capture a visit.');
             }
@@ -313,14 +525,75 @@ export default function RecordTab() {
         </Pressable>
       </View>
       {showDebug ? (
-        <View style={{ position: 'absolute', left: 12, right: 12, bottom: 190, maxHeight: 220, backgroundColor: g.white, borderRadius: 10, padding: 10, ...g.cardShadow }}>
-          <Text style={[g.bodySmall, { color: g.neutral700 }]}>State: {state} | SwiftScribe: {isSwiftScribeAvailable ? 'Available' : 'Not Available'}</Text>
+        <View style={{ position: 'absolute', left: 12, right: 12, bottom: 190, maxHeight: 280, backgroundColor: g.white, borderRadius: 10, padding: 10, ...g.cardShadow }}>
+          <Text style={[g.bodySmall, { color: g.neutral700, fontWeight: 'bold' }]}>🔧 DEBUG PANEL</Text>
+          <Text style={[g.bodySmall, { color: g.neutral700 }]}>State: {state} | SwiftScribe: {isSwiftScribeAvailable ? '✅ Available' : '❌ Not Available'}</Text>
           <Text style={[g.bodySmall, { color: g.neutral700 }]}>Speakers: {speakers.length} | Current: {currentSpeaker?.name || 'None'}</Text>
-          <ScrollView style={{ marginTop: 6 }}>
+          
+        {debugInfo && (
+          <>
+            <Text style={[g.bodySmall, { color: g.neutral700, marginTop: 4 }]}>📱 Platform: {debugInfo.platform} v{debugInfo.systemInfo?.version}</Text>
+            <Text style={[g.bodySmall, { color: g.neutral700 }]}>🔌 Native Modules: {debugInfo.nativeModules.length}</Text>
+            <Text style={[g.bodySmall, { color: g.neutral700 }]}>🎤 Audio Perms: {debugInfo.permissions?.granted ? '✅' : '❌'}</Text>
+            <Text style={[g.bodySmall, { color: g.neutral700 }]}>🌐 API Status: {debugInfo.apiStatus?.response?.status || 'Unknown'}</Text>
+            <Text style={[g.bodySmall, { color: g.neutral700 }]}>🌐 API URL: {debugInfo.apiStatus?.baseUrl || 'Unknown'}</Text>
+            <Text style={[g.bodySmall, { color: g.neutral700 }]}>🧪 Bridge Test: {debugInfo.swiftScribeBridgeTestResults ? '✅' : '❌'}</Text>
+          </>
+        )}
+          
+          <ScrollView style={{ marginTop: 6, maxHeight: 120 }}>
             {debugLines.slice().reverse().map((l, i) => (
               <Text key={i} style={[g.bodySmall, { color: g.neutral600 }]}>{l}</Text>
             ))}
           </ScrollView>
+          
+          {/* Debug Export Button */}
+          <Pressable 
+            onPress={() => {
+              const debugInfo = {
+                timestamp: new Date().toISOString(),
+                swiftScribeLogger: SwiftScribeLogger.exportLogs(),
+                errorPrevention: ErrorPreventionSystem.exportDebugInfo(),
+                recordTabState: {
+                  state,
+                  isSwiftScribeAvailable,
+                  currentSpeaker,
+                  speakers: speakers.length,
+                  transcript: transcript.length,
+                  messages: messages.length,
+                  liveTranscript,
+                  debugLines: debugLines.length
+                }
+              };
+              console.log('=== COMPLETE DEBUG EXPORT ===');
+              console.log(JSON.stringify(debugInfo, null, 2));
+              console.log('=== END DEBUG EXPORT ===');
+              pushDebug('Debug info exported to console');
+            }}
+            style={{ 
+              backgroundColor: g.primaryBlue, 
+              padding: 8, 
+              borderRadius: 6, 
+              marginTop: 6,
+              alignItems: 'center' 
+            }}
+          >
+            <Text style={[g.bodySmall, { color: g.white, fontWeight: 'bold' }]}>📋 Export Debug Info</Text>
+          </Pressable>
+          
+          {/* Display recent errors from ErrorPreventionSystem */}
+          {ErrorPreventionSystem.getErrorHistory().length > 0 && (
+            <View style={{ marginTop: 6, borderTopWidth: 1, borderTopColor: g.neutral200, paddingTop: 6 }}>
+              <Text style={[g.bodySmall, { color: '#ef4444', fontWeight: 'bold' }]}>🚨 Recent Errors:</Text>
+              <ScrollView style={{ maxHeight: 80 }}>
+                {ErrorPreventionSystem.getErrorHistory().slice().reverse().map((error, i) => (
+                  <Text key={`err-${i}`} style={[g.bodySmall, { color: '#ef4444' }]}>
+                    [{new Date(error.timestamp).toLocaleTimeString()}] {error.component}: {error.message}
+                  </Text>
+                ))}
+              </ScrollView>
+            </View>
+          )}
         </View>
       ) : null}
 
@@ -347,6 +620,7 @@ export default function RecordTab() {
       
       <BottomNav />
     </View>
+    </ErrorBoundary>
   );
 }
 
