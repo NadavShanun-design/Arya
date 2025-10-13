@@ -52,9 +52,9 @@
       <true/>
     </dict>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Allow CardioClue.ly to access your microphone to record conversations.</string>
+    <string>CardioClue.ly needs access to your microphone to record doctor-patient conversations and provide real-time AI insights.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
-    <string>CardioClue.ly uses speech recognition to transcribe your medical conversations.</string>
+    <string>CardioClue.ly uses speech recognition to transcribe your medical conversations and provide personalized health insights.</string>
     <key>NSHealthShareUsageDescription</key>
     <string>CardioClue.ly reads your health data to provide personalized medical insights and context for AI responses.</string>
     <key>NSHealthUpdateUsageDescription</key>

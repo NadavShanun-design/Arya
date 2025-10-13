@@ -1,9 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, Pressable, Alert, KeyboardAvoidingView, Platform, ScrollView, TextInput } from 'react-native';
+import { View, Text, Pressable, Alert, KeyboardAvoidingView, Platform, ScrollView, TextInput, Animated, Dimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useTheme } from '@/providers/ThemeProvider';
 import { useSupabaseAuth } from '@/providers/SupabaseAuthProvider';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+
+const { width, height } = Dimensions.get('window');
 
 export default function LoginScreen() {
   const { colors: g } = useTheme();
@@ -15,6 +18,32 @@ export default function LoginScreen() {
   const [isSignUp, setIsSignUp] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  
+  // Animation values
+  const fadeAnim = new Animated.Value(0);
+  const slideAnim = new Animated.Value(50);
+  const scaleAnim = new Animated.Value(0.9);
+
+  // Animation on mount
+  useEffect(() => {
+    Animated.parallel([
+      Animated.timing(fadeAnim, {
+        toValue: 1,
+        duration: 1000,
+        useNativeDriver: true,
+      }),
+      Animated.timing(slideAnim, {
+        toValue: 0,
+        duration: 800,
+        useNativeDriver: true,
+      }),
+      Animated.timing(scaleAnim, {
+        toValue: 1,
+        duration: 600,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, []);
 
   // Redirect if already signed in
   useEffect(() => {
@@ -99,191 +128,348 @@ export default function LoginScreen() {
 
   if (loading) {
     return (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: g.neutral150 }}>
-        <Text style={[g.bodyMedium, { color: g.neutral600 }]}>Loading...</Text>
+      <View style={{ 
+        flex: 1, 
+        justifyContent: 'center', 
+        alignItems: 'center', 
+        backgroundColor: g.white 
+      }}>
+        <Animated.View style={{
+          opacity: fadeAnim,
+          transform: [{ scale: scaleAnim }]
+        }}>
+          <View style={{
+            width: 60,
+            height: 60,
+            borderRadius: 30,
+            backgroundColor: g.primaryBlue,
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginBottom: 20,
+          }}>
+            <Ionicons name="heart" size={30} color={g.white} />
+          </View>
+          <Text style={[g.bodyMedium, { color: g.neutral600, textAlign: 'center' }]}>
+            Loading Arya...
+          </Text>
+        </Animated.View>
       </View>
     );
   }
 
   return (
     <KeyboardAvoidingView
-      style={{ flex: 1, backgroundColor: g.neutral150 }}
+      style={{ flex: 1, backgroundColor: g.white }}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
-      <ScrollView contentContainerStyle={{ flexGrow: 1 }}>
-        <View style={{ flex: 1, justifyContent: 'center', padding: 24 }}>
-          {/* Header */}
-          <View style={{ alignItems: 'center', marginBottom: 48 }}>
-            <View style={{
-              width: 80,
-              height: 80,
-              borderRadius: 40,
-              backgroundColor: g.primaryBlue,
+      <LinearGradient
+        colors={[g.white, g.neutral150]}
+        style={{ flex: 1 }}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+      >
+        <ScrollView 
+          contentContainerStyle={{ flexGrow: 1 }}
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={{ flex: 1, paddingHorizontal: 24 }}>
+            {/* Header Section */}
+            <Animated.View style={{
               alignItems: 'center',
-              justifyContent: 'center',
-              marginBottom: 24,
-              ...g.buttonShadow,
+              paddingTop: height * 0.08,
+              paddingBottom: 40,
+              opacity: fadeAnim,
+              transform: [{ translateY: slideAnim }]
             }}>
-              <Ionicons name="heart" size={40} color={g.black} />
-            </View>
-            
-            <Text style={[g.titleLarge, { color: g.neutral700, textAlign: 'center', marginBottom: 8 }]}>
-              Welcome to CardioClue.ly
-            </Text>
-            <Text style={[g.bodyMedium, { color: g.neutral500, textAlign: 'center' }]}>
-              Your AI-powered medical conversation assistant
-            </Text>
-          </View>
-
-          {/* Auth Form */}
-          <View style={{
-            backgroundColor: g.white,
-            borderRadius: 20,
-            padding: 24,
-            ...g.cardShadow,
-          }}>
-            <Text style={[g.titleMedium, { color: g.neutral700, textAlign: 'center', marginBottom: 24 }]}>
-              {isSignUp ? 'Create Account' : 'Sign In'}
-            </Text>
-
-            {/* Email Input */}
-            <View style={{ marginBottom: 16 }}>
-              <Text style={[g.bodyMedium, { color: g.neutral700, marginBottom: 8 }]}>Email</Text>
-              <View style={{
-                backgroundColor: g.neutral150,
-                borderRadius: 12,
-                paddingHorizontal: 16,
-                paddingVertical: 12,
-                flexDirection: 'row',
-                alignItems: 'center',
-              }}>
-                <Ionicons name="mail-outline" size={20} color={g.neutral500} style={{ marginRight: 12 }} />
-                <TextInput
-                  style={[g.bodyMedium, { color: g.neutral700, flex: 1 }]}
-                  placeholder="Enter your email"
-                  placeholderTextColor={g.neutral500}
-                  value={email}
-                  onChangeText={setEmail}
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                />
-              </View>
-            </View>
-
-            {/* Password Input */}
-            <View style={{ marginBottom: 24 }}>
-              <Text style={[g.bodyMedium, { color: g.neutral700, marginBottom: 8 }]}>Password</Text>
-              <View style={{
-                backgroundColor: g.neutral150,
-                borderRadius: 12,
-                paddingHorizontal: 16,
-                paddingVertical: 12,
-                flexDirection: 'row',
-                alignItems: 'center',
-              }}>
-                <Ionicons name="lock-closed-outline" size={20} color={g.neutral500} style={{ marginRight: 12 }} />
-                <TextInput
-                  style={[g.bodyMedium, { color: g.neutral700, flex: 1 }]}
-                  placeholder="Enter your password"
-                  placeholderTextColor={g.neutral500}
-                  value={password}
-                  onChangeText={setPassword}
-                  secureTextEntry={!showPassword}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                />
-                <Pressable onPress={() => setShowPassword(!showPassword)}>
-                  <Ionicons 
-                    name={showPassword ? "eye-off-outline" : "eye-outline"} 
-                    size={20} 
-                    color={g.neutral500} 
-                  />
-                </Pressable>
-              </View>
-            </View>
-
-            {/* Sign In/Up Button */}
-            <Pressable
-              onPress={handleSubmit}
-              disabled={isLoading}
-              style={{
+              {/* Animated Logo */}
+              <Animated.View style={{
+                width: 100,
+                height: 100,
+                borderRadius: 50,
                 backgroundColor: g.primaryBlue,
-                padding: 16,
-                borderRadius: 12,
                 alignItems: 'center',
-                marginBottom: 16,
-                opacity: isLoading ? 0.7 : 1,
-                ...g.buttonShadow,
-              }}
-            >
-              <Text style={[g.labelLarge, { color: g.black, fontWeight: '600' }]}>
-                {isLoading ? 'Loading...' : (isSignUp ? 'Create Account' : 'Sign In')}
+                justifyContent: 'center',
+                marginBottom: 24,
+                shadowColor: g.primaryBlue,
+                shadowOffset: { width: 0, height: 8 },
+                shadowOpacity: 0.3,
+                shadowRadius: 16,
+                elevation: 8,
+                transform: [{ scale: scaleAnim }]
+              }}>
+                <Text style={{ fontSize: 40 }}>🫀</Text>
+              </Animated.View>
+              
+              <Text style={[g.titleLarge, { 
+                color: g.neutral800, 
+                textAlign: 'center', 
+                marginBottom: 8,
+                fontWeight: '700'
+              }]}>
+                Welcome to Arya
               </Text>
-            </Pressable>
-
-            {/* Toggle Sign Up/Sign In */}
-            <Pressable
-              onPress={() => setIsSignUp(!isSignUp)}
-              style={{ alignItems: 'center', marginBottom: 16 }}
-            >
-              <Text style={[g.bodyMedium, { color: g.primaryBlue }]}>
-                {isSignUp ? 'Already have an account? Sign In' : "Don't have an account? Sign Up"}
+              <Text style={[g.bodyMedium, { 
+                color: g.neutral600, 
+                textAlign: 'center',
+                lineHeight: 24,
+                maxWidth: width * 0.8
+              }]}>
+                Your intelligent medical conversation companion 🩺
               </Text>
-            </Pressable>
-          </View>
+            </Animated.View>
 
-          {/* Guest Sign In */}
-          <View style={{ marginTop: 24, alignItems: 'center' }}>
-            <Text style={[g.bodySmall, { color: g.neutral500, marginBottom: 12, textAlign: 'center' }]}>
-              Want to try without an account?
-            </Text>
-            <Pressable
-              onPress={handleGuestSignIn}
-              style={{
-                backgroundColor: g.neutral200,
-                paddingHorizontal: 24,
-                paddingVertical: 12,
-                borderRadius: 12,
-                flexDirection: 'row',
-                alignItems: 'center',
-              }}
-            >
-              <Ionicons name="person-outline" size={20} color={g.neutral700} style={{ marginRight: 8 }} />
-              <Text style={[g.bodyMedium, { color: g.neutral700, fontWeight: '500' }]}>
-                Continue as Guest
-              </Text>
-            </Pressable>
-          </View>
-
-          {/* Features */}
-          <View style={{ marginTop: 32 }}>
-            <Text style={[g.bodySmall, { color: g.neutral500, textAlign: 'center', marginBottom: 16 }]}>
-              What you'll get:
-            </Text>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-around' }}>
-              <View style={{ alignItems: 'center', flex: 1 }}>
-                <Ionicons name="mic" size={24} color={g.primaryBlue} />
-                <Text style={[g.bodySmall, { color: g.neutral600, marginTop: 4, textAlign: 'center' }]}>
-                  Live Transcription
+            {/* Auth Form */}
+            <Animated.View style={{
+              backgroundColor: g.white,
+              borderRadius: 24,
+              padding: 32,
+              marginBottom: 24,
+              shadowColor: g.neutral800,
+              shadowOffset: { width: 0, height: 4 },
+              shadowOpacity: 0.1,
+              shadowRadius: 20,
+              elevation: 8,
+              opacity: fadeAnim,
+              transform: [{ translateY: slideAnim }]
+            }}>
+              <View style={{ alignItems: 'center', marginBottom: 32 }}>
+                <Text style={[g.titleMedium, { 
+                  color: g.neutral800, 
+                  textAlign: 'center', 
+                  fontWeight: '600',
+                  marginBottom: 8
+                }]}>
+                  {isSignUp ? '✨ Create Your Account' : '🔐 Sign In'}
+                </Text>
+                <Text style={[g.bodySmall, { color: g.neutral500, textAlign: 'center' }]}>
+                  {isSignUp ? 'Join the future of healthcare' : 'Welcome back to Arya'}
                 </Text>
               </View>
-              <View style={{ alignItems: 'center', flex: 1 }}>
-                <Ionicons name="bulb" size={24} color={g.primaryBlue} />
-                <Text style={[g.bodySmall, { color: g.neutral600, marginTop: 4, textAlign: 'center' }]}>
-                  AI Insights
+
+              {/* Email Input */}
+              <View style={{ marginBottom: 20 }}>
+                <Text style={[g.bodyMedium, { color: g.neutral700, marginBottom: 12, fontWeight: '500' }]}>
+                  📧 Email Address
                 </Text>
+                <View style={{
+                  backgroundColor: g.neutral150,
+                  borderRadius: 16,
+                  paddingHorizontal: 20,
+                  paddingVertical: 16,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  borderWidth: 1,
+                  borderColor: g.neutral200,
+                }}>
+                  <Ionicons name="mail-outline" size={20} color={g.neutral500} style={{ marginRight: 12 }} />
+                  <TextInput
+                    style={[g.bodyMedium, { color: g.neutral700, flex: 1, fontSize: 16 }]}
+                    placeholder="Enter your email"
+                    placeholderTextColor={g.neutral500}
+                    value={email}
+                    onChangeText={setEmail}
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                  />
+                </View>
               </View>
-              <View style={{ alignItems: 'center', flex: 1 }}>
-                <Ionicons name="shield-checkmark" size={24} color={g.primaryBlue} />
-                <Text style={[g.bodySmall, { color: g.neutral600, marginTop: 4, textAlign: 'center' }]}>
-                  Privacy First
+
+              {/* Password Input */}
+              <View style={{ marginBottom: 32 }}>
+                <Text style={[g.bodyMedium, { color: g.neutral700, marginBottom: 12, fontWeight: '500' }]}>
+                  🔒 Password
                 </Text>
+                <View style={{
+                  backgroundColor: g.neutral150,
+                  borderRadius: 16,
+                  paddingHorizontal: 20,
+                  paddingVertical: 16,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  borderWidth: 1,
+                  borderColor: g.neutral200,
+                }}>
+                  <Ionicons name="lock-closed-outline" size={20} color={g.neutral500} style={{ marginRight: 12 }} />
+                  <TextInput
+                    style={[g.bodyMedium, { color: g.neutral700, flex: 1, fontSize: 16 }]}
+                    placeholder="Enter your password"
+                    placeholderTextColor={g.neutral500}
+                    value={password}
+                    onChangeText={setPassword}
+                    secureTextEntry={!showPassword}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                  />
+                  <Pressable onPress={() => setShowPassword(!showPassword)}>
+                    <Ionicons 
+                      name={showPassword ? "eye-off-outline" : "eye-outline"} 
+                      size={20} 
+                      color={g.neutral500} 
+                    />
+                  </Pressable>
+                </View>
               </View>
-            </View>
+
+              {/* Sign In/Up Button */}
+              <Pressable
+                onPress={handleSubmit}
+                disabled={isLoading}
+                style={{
+                  backgroundColor: g.primaryBlue,
+                  paddingVertical: 18,
+                  borderRadius: 16,
+                  alignItems: 'center',
+                  marginBottom: 20,
+                  opacity: isLoading ? 0.7 : 1,
+                  shadowColor: g.primaryBlue,
+                  shadowOffset: { width: 0, height: 4 },
+                  shadowOpacity: 0.3,
+                  shadowRadius: 8,
+                  elevation: 4,
+                }}
+              >
+                <Text style={[g.labelLarge, { 
+                  color: g.white, 
+                  fontWeight: '600',
+                  fontSize: 16
+                }]}>
+                  {isLoading ? '⏳ Loading...' : (isSignUp ? '🚀 Create Account' : '✨ Sign In')}
+                </Text>
+              </Pressable>
+
+              {/* Toggle Sign Up/Sign In */}
+              <Pressable
+                onPress={() => setIsSignUp(!isSignUp)}
+                style={{ alignItems: 'center', paddingVertical: 12 }}
+              >
+                <Text style={[g.bodyMedium, { color: g.primaryBlue, fontWeight: '500' }]}>
+                  {isSignUp ? 'Already have an account? Sign In' : "Don't have an account? Sign Up"}
+                </Text>
+              </Pressable>
+            </Animated.View>
+
+            {/* Guest Sign In */}
+            <Animated.View style={{ 
+              alignItems: 'center', 
+              marginBottom: 32,
+              opacity: fadeAnim,
+              transform: [{ translateY: slideAnim }]
+            }}>
+              <Text style={[g.bodySmall, { 
+                color: g.neutral500, 
+                marginBottom: 16, 
+                textAlign: 'center' 
+              }]}>
+                Want to explore without an account?
+              </Text>
+              <Pressable
+                onPress={handleGuestSignIn}
+                style={{
+                  backgroundColor: g.neutral200,
+                  paddingHorizontal: 32,
+                  paddingVertical: 16,
+                  borderRadius: 16,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  borderWidth: 1,
+                  borderColor: g.neutral300,
+                }}
+              >
+                <Text style={{ fontSize: 20, marginRight: 8 }}>👤</Text>
+                <Text style={[g.bodyMedium, { color: g.neutral700, fontWeight: '500' }]}>
+                  Continue as Guest
+                </Text>
+              </Pressable>
+            </Animated.View>
+
+            {/* Features Grid */}
+            <Animated.View style={{ 
+              marginBottom: 40,
+              opacity: fadeAnim,
+              transform: [{ translateY: slideAnim }]
+            }}>
+              <Text style={[g.bodySmall, { 
+                color: g.neutral500, 
+                textAlign: 'center', 
+                marginBottom: 20,
+                fontWeight: '500'
+              }]}>
+                What makes Arya special:
+              </Text>
+              <View style={{ 
+                flexDirection: 'row', 
+                justifyContent: 'space-between',
+                paddingHorizontal: 8
+              }}>
+                <View style={{ alignItems: 'center', flex: 1 }}>
+                  <View style={{
+                    width: 50,
+                    height: 50,
+                    borderRadius: 25,
+                    backgroundColor: g.primaryBlue,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginBottom: 8,
+                  }}>
+                    <Text style={{ fontSize: 24 }}>🎤</Text>
+                  </View>
+                  <Text style={[g.bodySmall, { 
+                    color: g.neutral600, 
+                    textAlign: 'center',
+                    fontWeight: '500',
+                    fontSize: 11
+                  }]}>
+                    Live Transcription
+                  </Text>
+                </View>
+                <View style={{ alignItems: 'center', flex: 1 }}>
+                  <View style={{
+                    width: 50,
+                    height: 50,
+                    borderRadius: 25,
+                    backgroundColor: g.primaryBlue,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginBottom: 8,
+                  }}>
+                    <Text style={{ fontSize: 24 }}>🧠</Text>
+                  </View>
+                  <Text style={[g.bodySmall, { 
+                    color: g.neutral600, 
+                    textAlign: 'center',
+                    fontWeight: '500',
+                    fontSize: 11
+                  }]}>
+                    AI Insights
+                  </Text>
+                </View>
+                <View style={{ alignItems: 'center', flex: 1 }}>
+                  <View style={{
+                    width: 50,
+                    height: 50,
+                    borderRadius: 25,
+                    backgroundColor: g.primaryBlue,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginBottom: 8,
+                  }}>
+                    <Text style={{ fontSize: 24 }}>🛡️</Text>
+                  </View>
+                  <Text style={[g.bodySmall, { 
+                    color: g.neutral600, 
+                    textAlign: 'center',
+                    fontWeight: '500',
+                    fontSize: 11
+                  }]}>
+                    Privacy First
+                  </Text>
+                </View>
+              </View>
+            </Animated.View>
           </View>
-        </View>
-      </ScrollView>
+        </ScrollView>
+      </LinearGradient>
     </KeyboardAvoidingView>
   );
 }

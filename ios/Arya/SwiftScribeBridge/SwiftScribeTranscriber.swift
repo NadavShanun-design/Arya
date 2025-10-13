@@ -147,6 +147,21 @@ class SwiftScribeTranscriber {
     // MARK: - Permission Methods
     
     func checkPermissions() async -> (audioPermission: Bool, speechPermission: Bool, allGranted: Bool) {
+        print("[SwiftScribeTranscriber] Checking permissions...")
+        
+        // Ensure audio session is configured before checking permissions
+        do {
+            let session = AVAudioSession.sharedInstance()
+            if session.category != .playAndRecord {
+                print("[SwiftScribeTranscriber] Audio session not configured, configuring now...")
+                try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+                try session.setActive(true, options: .notifyOthersOnDeactivation)
+                print("[SwiftScribeTranscriber] Audio session configured for permission check")
+            }
+        } catch {
+            print("[SwiftScribeTranscriber] WARNING: Failed to configure audio session for permission check: \(error)")
+        }
+        
         let audioPermission: Bool
         if #available(iOS 17.0, *) {
             audioPermission = AVAudioApplication.shared.recordPermission == .granted
@@ -154,6 +169,8 @@ class SwiftScribeTranscriber {
             audioPermission = AVAudioSession.sharedInstance().recordPermission == .granted
         }
         let speechPermission = SFSpeechRecognizer.authorizationStatus() == .authorized
+        
+        print("[SwiftScribeTranscriber] Permission check result: audio=\(audioPermission), speech=\(speechPermission)")
         
         return (
             audioPermission: audioPermission,
@@ -163,17 +180,34 @@ class SwiftScribeTranscriber {
     }
     
     func requestPermissions() async -> (audioPermission: Bool, speechPermission: Bool, allGranted: Bool) {
+        print("[SwiftScribeTranscriber] Requesting permissions...")
+        
+        // Ensure audio session is configured before requesting permissions
+        do {
+            let session = AVAudioSession.sharedInstance()
+            if session.category != .playAndRecord {
+                print("[SwiftScribeTranscriber] Configuring audio session before permission request...")
+                try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+                try session.setActive(true, options: .notifyOthersOnDeactivation)
+                print("[SwiftScribeTranscriber] Audio session configured for permission request")
+            }
+        } catch {
+            print("[SwiftScribeTranscriber] WARNING: Failed to configure audio session for permission request: \(error)")
+        }
+        
         // Request audio permission
         let audioPermission: Bool
         if #available(iOS 17.0, *) {
             audioPermission = await withCheckedContinuation { continuation in
                 AVAudioApplication.requestRecordPermission { granted in
+                    print("[SwiftScribeTranscriber] Audio permission request result: \(granted)")
                     continuation.resume(returning: granted)
                 }
             }
         } else {
             audioPermission = await withCheckedContinuation { continuation in
                 AVAudioSession.sharedInstance().requestRecordPermission { granted in
+                    print("[SwiftScribeTranscriber] Audio permission request result: \(granted)")
                     continuation.resume(returning: granted)
                 }
             }
@@ -182,15 +216,22 @@ class SwiftScribeTranscriber {
         // Request speech recognition permission
         let speechPermission = await withCheckedContinuation { continuation in
             SFSpeechRecognizer.requestAuthorization { status in
-                continuation.resume(returning: status == .authorized)
+                let granted = status == .authorized
+                print("[SwiftScribeTranscriber] Speech permission request result: \(granted) (status: \(status.rawValue))")
+                continuation.resume(returning: granted)
             }
         }
         
-        return (
+        // Validate permissions after request
+        let finalResult = (
             audioPermission: audioPermission,
             speechPermission: speechPermission,
             allGranted: audioPermission && speechPermission
         )
+        
+        print("[SwiftScribeTranscriber] Final permission result: audio=\(finalResult.audioPermission), speech=\(finalResult.speechPermission), all=\(finalResult.allGranted)")
+        
+        return finalResult
     }
     
     // MARK: - Word Count Based AI Insight Triggering

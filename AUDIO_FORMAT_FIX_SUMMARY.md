@@ -67,3 +67,4 @@ The fix should resolve the crash and allow the app to:
 3. Check that audio buffers are received
 4. Confirm transcription works end-to-end
 
+

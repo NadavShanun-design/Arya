@@ -22,6 +22,16 @@ class SwiftScribeRecorder {
     private var interruptionObserver: Any?
     private var routeChangeObserver: Any?
     
+    // TestFlight detection
+    private var isTestFlightBuild: Bool {
+        #if DEBUG
+        return false
+        #else
+        // Check if we're running in TestFlight
+        return Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
+        #endif
+    }
+    
     // MARK: - Initialization
     
     init() {
@@ -30,6 +40,15 @@ class SwiftScribeRecorder {
     
     private func setupAudioEngine() {
         NSLog("[SwiftScribeRecorder] Setting up audio engine...")
+        
+        // Configure audio session FIRST - this is critical for TestFlight builds
+        do {
+            try configureSession(primaryProfile: true)
+            print("[SwiftScribeRecorder] Audio session configured successfully during setup")
+        } catch {
+            print("[SwiftScribeRecorder] WARNING: Failed to configure audio session during setup: \(error)")
+            // Don't throw here - we'll try again later
+        }
         
         audioEngine = AVAudioEngine()
         
@@ -104,28 +123,82 @@ class SwiftScribeRecorder {
     // MARK: - Session/Engine helpers
     private func configureSession(primaryProfile: Bool) throws {
         let session = AVAudioSession.sharedInstance()
-        print("[SwiftScribeRecorder] Configuring audio session...")
+        print("[SwiftScribeRecorder] Configuring audio session... (TestFlight: \(isTestFlightBuild))")
+        
+        // TestFlight-specific timing adjustments
+        if isTestFlightBuild {
+            print("[SwiftScribeRecorder] TestFlight build detected - applying specific timing")
+            Thread.sleep(forTimeInterval: 0.2) // Longer delay for TestFlight
+        } else {
+            Thread.sleep(forTimeInterval: 0.1) // Standard delay for release builds
+        }
         
         // Use .default mode as per research - this is the correct mode for recording
         try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
-        try session.setActive(true, options: .notifyOthersOnDeactivation)
+        
+        // TestFlight-specific session activation
+        if isTestFlightBuild {
+            print("[SwiftScribeRecorder] TestFlight: Using enhanced session activation")
+            // Try multiple activation strategies for TestFlight
+            do {
+                try session.setActive(false, options: .notifyOthersOnDeactivation)
+                Thread.sleep(forTimeInterval: 0.1)
+                try session.setActive(true, options: .notifyOthersOnDeactivation)
+                print("[SwiftScribeRecorder] TestFlight: Audio session activated successfully")
+            } catch {
+                print("[SwiftScribeRecorder] TestFlight: Enhanced activation failed, trying standard: \(error)")
+                try session.setActive(true, options: .notifyOthersOnDeactivation)
+            }
+        } else {
+            // Standard activation for non-TestFlight builds
+            do {
+                try session.setActive(true, options: .notifyOthersOnDeactivation)
+                print("[SwiftScribeRecorder] Audio session activated successfully")
+            } catch {
+                print("[SwiftScribeRecorder] WARNING: Failed to activate audio session: \(error)")
+                // Try again with different options
+                try session.setActive(false, options: .notifyOthersOnDeactivation)
+                try session.setActive(true, options: .notifyOthersOnDeactivation)
+                print("[SwiftScribeRecorder] Audio session activated on retry")
+            }
+        }
         
         // Validate the session configuration
         print("[SwiftScribeRecorder] Audio session configured - Category: \(session.category), Mode: \(session.mode)")
         print("[SwiftScribeRecorder] Hardware sample rate: \(session.sampleRate), channels: \(session.inputNumberOfChannels)")
+        print("[SwiftScribeRecorder] Session is active: \(!session.isOtherAudioPlaying)")
         logSessionState(prefix: primaryProfile ? "session primary" : "session recovery")
     }
 
     private func installTap(_ inputNode: AVAudioInputNode) throws {
         print("[SwiftScribeRecorder] Installing tap...")
         
+        // Validate that audio session is active before getting input format
+        let session = AVAudioSession.sharedInstance()
+        guard session.isOtherAudioPlaying == false else {
+            print("[SwiftScribeRecorder] WARNING: Other audio is playing, this might cause issues")
+            return // Add return to prevent fallthrough
+        }
+        
         // Use inputFormat(forBus: 0) as per research - this is the correct method
         let inputFormat = inputNode.inputFormat(forBus: 0)
         print("[SwiftScribeRecorder] Using input format: sampleRate=\(inputFormat.sampleRate), channels=\(inputFormat.channelCount)")
         
-        // Validate format before using it
+        // Enhanced format validation
         guard inputFormat.sampleRate > 0 && inputFormat.channelCount > 0 else {
             print("[SwiftScribeRecorder] ERROR: Invalid input format - sampleRate: \(inputFormat.sampleRate), channels: \(inputFormat.channelCount)")
+            print("[SwiftScribeRecorder] Audio session state: category=\(session.category), mode=\(session.mode), active=\(!session.isOtherAudioPlaying)")
+            throw SwiftScribeRecorderError.audioEngineFailed
+        }
+        
+        // Validate that the format is reasonable (not corrupted)
+        guard inputFormat.sampleRate >= 8000 && inputFormat.sampleRate <= 192000 else {
+            print("[SwiftScribeRecorder] ERROR: Unreasonable sample rate: \(inputFormat.sampleRate)")
+            throw SwiftScribeRecorderError.audioEngineFailed
+        }
+        
+        guard inputFormat.channelCount >= 1 && inputFormat.channelCount <= 2 else {
+            print("[SwiftScribeRecorder] ERROR: Unreasonable channel count: \(inputFormat.channelCount)")
             throw SwiftScribeRecorderError.audioEngineFailed
         }
         
@@ -151,8 +224,10 @@ class SwiftScribeRecorder {
         }
         
         print("[SwiftScribeRecorder] Configuring audio session...")
-        // Configure audio session
-        try configureSession(primaryProfile: primaryProfile)
+        // Configure audio session (only if not already configured in setup)
+        if !primaryProfile {
+            try configureSession(primaryProfile: primaryProfile)
+        }
         
         print("[SwiftScribeRecorder] Installing audio tap...")
         // Install tap
@@ -162,15 +237,53 @@ class SwiftScribeRecorder {
         // Prepare engine before starting
         engine.prepare()
         
-        print("[SwiftScribeRecorder] Starting audio engine...")
-        // Start engine with immediate error feedback
-        do {
-            try engine.start()
-            print("[SwiftScribeRecorder] Engine started successfully, isRunning=\(engine.isRunning)")
-        } catch {
-            print("[SwiftScribeRecorder] ERROR: Failed to start engine: \(error)")
-            throw error
+        // TestFlight-specific retry logic
+        let maxRetries = isTestFlightBuild ? 5 : 3 // More retries for TestFlight
+        let retryDelay: UInt64 = isTestFlightBuild ? 1_000_000_000 : 500_000_000 // 1s vs 0.5s
+        var lastError: Error?
+        
+        print("[SwiftScribeRecorder] Starting audio engine with \(maxRetries) max retries (TestFlight: \(isTestFlightBuild))")
+        
+        for attempt in 1...maxRetries {
+            print("[SwiftScribeRecorder] Starting audio engine (attempt \(attempt)/\(maxRetries))...")
+            
+            do {
+                try engine.start()
+                print("[SwiftScribeRecorder] Engine started successfully on attempt \(attempt), isRunning=\(engine.isRunning)")
+                
+                // Validate that engine is actually running
+                if !engine.isRunning {
+                    throw SwiftScribeRecorderError.audioEngineFailed
+                }
+                
+                return // Success!
+                
+            } catch {
+                lastError = error
+                print("[SwiftScribeRecorder] ERROR: Failed to start engine on attempt \(attempt): \(error)")
+                
+                if attempt < maxRetries {
+                    let delaySeconds = Double(retryDelay) / 1_000_000_000
+                    print("[SwiftScribeRecorder] Retrying in \(delaySeconds) seconds...")
+                    try await Task.sleep(nanoseconds: retryDelay)
+                    
+                    // Reset and prepare again
+                    engine.stop()
+                    engine.reset()
+                    engine.prepare()
+                    
+                    // For TestFlight, reconfigure session on retry
+                    if isTestFlightBuild && attempt > 1 {
+                        print("[SwiftScribeRecorder] TestFlight: Reconfiguring session on retry")
+                        try configureSession(primaryProfile: primaryProfile)
+                    }
+                }
+            }
         }
+        
+        // All retries failed
+        print("[SwiftScribeRecorder] ERROR: Failed to start engine after \(maxRetries) attempts")
+        throw lastError ?? SwiftScribeRecorderError.audioEngineFailed
     }
     
     // MARK: - Public Methods

@@ -64,3 +64,4 @@ EXPO_PUBLIC_API_BASE_URL=https://your-api.vercel.app
 2. Test the authentication flow
 3. Configure your Supabase project settings
 4. Add any additional user profile features as needed
+

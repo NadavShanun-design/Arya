@@ -24,6 +24,14 @@ enum SwiftScribeBridgeError: Error, LocalizedError {
     }
 }
 
+// MARK: - Error Information Structure
+struct ErrorInfo {
+    let category: String
+    let userMessage: String
+    let canRetry: Bool
+    let requiresSettings: Bool
+}
+
 @objc(SwiftScribeBridge)
 class SwiftScribeBridge: RCTEventEmitter, SwiftScribeTranscriberDelegate, SwiftScribeRecorderDelegate, SwiftScribeDiarizerDelegate, AIInsightQueueDelegate {
     
@@ -188,6 +196,10 @@ class SwiftScribeBridge: RCTEventEmitter, SwiftScribeTranscriberDelegate, SwiftS
                     print("[SwiftScribeBridge][\(debugId)] ERROR starting transcription after \(duration)s: \(error)")
                     print("[SwiftScribeBridge][\(debugId)] Error type: \(type(of: error))")
                     print("[SwiftScribeBridge][\(debugId)] Error description: \(error.localizedDescription)")
+                    
+                    // Enhanced error categorization
+                    let errorInfo = self.categorizeError(error, debugId: String(debugId))
+                    
                     if let nsError = error as NSError? {
                         print("[SwiftScribeBridge][\(debugId)] Error domain: \(nsError.domain), code: \(nsError.code)")
                         print("[SwiftScribeBridge][\(debugId)] Error userInfo: \(nsError.userInfo)")
@@ -200,9 +212,13 @@ class SwiftScribeBridge: RCTEventEmitter, SwiftScribeTranscriberDelegate, SwiftS
                             "timestamp": Date().timeIntervalSince1970,
                             "debugId": String(debugId),
                             "duration": duration,
-                            "errorType": String(describing: type(of: error))
+                            "errorType": String(describing: type(of: error)),
+                            "category": errorInfo.category,
+                            "userMessage": errorInfo.userMessage,
+                            "canRetry": errorInfo.canRetry,
+                            "requiresSettings": errorInfo.requiresSettings
                         ])
-                        reject("TRANSCRIPTION_ERROR", error.localizedDescription, error)
+                        reject("TRANSCRIPTION_ERROR", errorInfo.userMessage, error)
                     }
                 }
             }
@@ -458,5 +474,86 @@ class SwiftScribeBridge: RCTEventEmitter, SwiftScribeTranscriberDelegate, SwiftS
             "component": "AIInsightQueue",
             "timestamp": Date().timeIntervalSince1970
         ])
+    }
+    
+    // MARK: - Error Categorization
+    
+    private func categorizeError(_ error: Error, debugId: String) -> ErrorInfo {
+        print("[SwiftScribeBridge][\(debugId)] Categorizing error: \(error)")
+        
+        // Check for specific OSStatus errors
+        if let nsError = error as NSError? {
+            // OSStatus error 561017449 - Audio session/engine error
+            if nsError.domain == "NSOSStatusErrorDomain" && nsError.code == 561017449 {
+                return ErrorInfo(
+                    category: "audio_session_error",
+                    userMessage: "Audio recording failed to start. Please try again or restart the app.",
+                    canRetry: true,
+                    requiresSettings: false
+                )
+            }
+            
+            // Other common OSStatus errors
+            if nsError.domain == "NSOSStatusErrorDomain" {
+                return ErrorInfo(
+                    category: "audio_system_error",
+                    userMessage: "Audio system error occurred. Please check your microphone permissions and try again.",
+                    canRetry: true,
+                    requiresSettings: true
+                )
+            }
+            
+            // Permission errors
+            if nsError.domain == "AVFoundationErrorDomain" {
+                return ErrorInfo(
+                    category: "permission_error",
+                    userMessage: "Microphone permission is required. Please enable it in Settings.",
+                    canRetry: false,
+                    requiresSettings: true
+                )
+            }
+        }
+        
+        // Check for custom SwiftScribe errors
+        if let swiftScribeError = error as? SwiftScribeBridgeError {
+            switch swiftScribeError {
+            case .permissionDenied:
+                return ErrorInfo(
+                    category: "permission_error",
+                    userMessage: "Microphone and speech recognition permissions are required. Please enable them in Settings.",
+                    canRetry: false,
+                    requiresSettings: true
+                )
+            case .componentNotInitialized:
+                return ErrorInfo(
+                    category: "initialization_error",
+                    userMessage: "App initialization failed. Please restart the app.",
+                    canRetry: true,
+                    requiresSettings: false
+                )
+            case .transcriptionFailed:
+                return ErrorInfo(
+                    category: "transcription_error",
+                    userMessage: "Speech recognition failed. Please check your internet connection and try again.",
+                    canRetry: true,
+                    requiresSettings: false
+                )
+            case .aiGenerationFailed:
+                return ErrorInfo(
+                    category: "ai_error",
+                    userMessage: "AI insight generation failed. Please check your internet connection.",
+                    canRetry: true,
+                    requiresSettings: false
+                )
+            }
+        }
+        
+        // Generic error fallback
+        return ErrorInfo(
+            category: "unknown_error",
+            userMessage: "An unexpected error occurred. Please try again.",
+            canRetry: true,
+            requiresSettings: false
+        )
     }
 }

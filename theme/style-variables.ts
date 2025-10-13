@@ -1,4 +1,84 @@
-// Light Theme (Blue and White)
+nadavshanun@Nadavs-MacBook-Pro Arya-6 % npx expo start --dev-client --clear --host lan --port 8081
+Starting project at /Users/nadavshanun/Downloads/Arya-6
+Starting Metro Bundler
+warning: Bundler cache is empty, rebuilding (this may take a minute)
+▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+█ ▄▄▄▄▄ █▀ █▀▀██▄▄▀▀▄█  ▄▀▄▀▀▄█ ▄▄▄▄▄ █
+█ █   █ █▀ ▄ ██▄█ ▀▀▄▀▄▀▀ ▀  ▀█ █   █ █
+█ █▄▄▄█ █▀█ █▄   ▀█▀▄█  ▄██▀▀ █ █▄▄▄█ █
+█▄▄▄▄▄▄▄█▄█▄█ ▀▄▀▄█▄▀ ▀▄█▄█ █ █▄▄▄▄▄▄▄█
+█▄▄▄  ▀▄   ▄█▄█▄ ▀   █▀  ▀ ▄█▀▄█▄█ █▄██
+█  ▄ ▄▀▄▄▄▀▄ ▄█▀█▀▄▀██ ██▄▄▄ ▀ ██ ██ ▄█
+█▄█▀█ ▄▄▀▀▄ ▄▀▀▀▀▄▄▄▀▄▀█ ▄▄ █▀█▄▄▄▀▄█▄█
+██ ▄█▀▀▄▀▄███▀ ▄ ▄█▄▀▀  ▀ █▄   █▄▀▄▄ ▄█
+█▄█▄█ ▄▄▄▀▄██▄█▄ ▀▄▄ █▀▀▀█ █▄▀▄▄ ▄▄▄███
+█ ▄█▀█▀▄▀▄ ▄ ▄█▀█▀████▀▀███ ▄▀  ▀▀▄██ █
+██▄██▀█▄▄█▀▄▄▀▀▀▀█ ▄▀▄ ▄▀█▄▄▄  ▄▀▄  ▀▄█
+█▄▄▄▄▀▄▄▄▄▀▄█▀ ▄ ▄█ █▄ ▀▀█▄▀  █▀ ███▄ █
+█  █▀▀ ▄▄ ▄██▄█▄▄▄▄ ▀▄▀█ ▀ ▄▄▀ ▄▀▄▄ ▀██
+█ ██▄█▄▄█▀█▄ ▄█▀ ███▀▀  ▀██▄ ▀█  █▀▄  █
+█▄█▄▄▄█▄█▀ ▀▄▀▀▀█▄▄▄█▀▀▀   ▄  ▄▄▄ ▄ ▄▄█
+█ ▄▄▄▄▄ █▄▀██▀ ▄ █▄▄▀█▀██▄█▀█ █▄█ ██  █
+█ █   █ █ ▄ █▄█▄▄▄█▀▀▄ ▄▀█▄▄▄▄     ▄▀ █
+█ █▄▄▄█ █    ▄█▀ ██▄█ ▀▄▀▄█ ▀ ▀█▄██▄▄ █
+█▄▄▄▄▄▄▄█▄██▄████▄▄▄████▄▄▄▄▄█▄█▄▄▄▄▄▄█
+
+› Metro waiting on
+exp+cardio-cluely://expo-development-client/?url=http%3A%2F%2F10.0.231.158%3A8081
+› Scan the QR code above to open
+the project in a development
+build. Learn more:
+https://expo.fyi/start
+
+› Web is waiting on
+http://localhost:8081
+
+› Using development build
+› Press s │ switch to Expo Go
+
+› Press a │ open Android
+› Press i │ open iOS simulator
+› Press w │ open web
+
+› Press j │ open debugger
+› Press r │ reload app
+› Press m │ toggle menu
+› shift+m │ more tools
+› Press o │ open project code in your editor
+
+› Press ? │ show all commands
+
+Logs for your project will appear below. Press Ctrl+C to exit.
+iOS Bundled 9700ms index.js (1716 modules)
+iOS Bundled 10070ms node_modules/expo-router/entry.js (1698 modules)
+ INFO  [2025-10-09T20:02:55.022Z] [INFO] [SwiftScribeManager] Initializing SwiftScribeManager...
+ INFO  [2025-10-09T20:02:55.022Z] [INFO] [SwiftScribeManager] SwiftScribeBridge native module is available. | Data: {"platform":"ios","swiftScribeBridge":{},"methods":["addListener","removeListeners"]}
+ LOG  [SwiftScribeManager] Setting up event listeners...
+ LOG  [SwiftScribeManager] Event listeners set up successfully
+ INFO  [2025-10-09T20:02:55.023Z] [INFO] [SwiftScribeManager] Testing bridge connection...
+ LOG  [ErrorPreventionSystem] Global error handlers skipped for React Native
+ WARN  [expo-av]: Expo AV has been deprecated and will be removed in SDK 54. Use the `expo-audio` and `expo-video` packages to replace the required functionality.
+ INFO  [2025-10-09T20:02:55.144Z] [INFO] [SwiftScribeManager] Native bridge test result: | Data: {"message":"SwiftScribeBridge is reachable!","success":true}
+iOS Bundled 252ms node_modules/expo-network/build/Network.js (593 modules)
+ LOG  [diag] App boot {"expoUrl": "http://127.0.0.1:8081/", "platform": "ios", "time": "2025-10-09T20:02:55.443Z", "version": "26.0"}
+ LOG  [diag] Landing screen mounted {"hasUser": false, "isAuthenticated": false, "isGuest": false, "platform": "ios", "time": "2025-10-09T20:02:55.446Z"}
+ LOG  [diag][net] {"results": [{"ms": 155, "ok": true, "status": 204, "url": "https://clients3.google.com/generate_204"}, {"ms": 183, "ok": true, "status": 200, "url": "https://expo.dev/_health"}], "state": {"isConnected": true, "isInternetReachable": true, "type": "WIFI"}}
+ LOG  [Config] API Base URL: https://arya-6-iau9xh1im-nadav-shanun-s-projects.vercel.app
+ LOG  [diag][net] {"results": [{"ms": 27, "ok": true, "status": 204, "url": "https://clients3.google.com/generate_204"}, {"ms": 168, "ok": true, "status": 200, "url": "https://expo.dev/_health"}], "state": {"isConnected": true, "isInternetReachable": true, "type": "WIFI"}}
+ LOG  Signed in as guest user
+ WARN  [Layout children]: Too many screens defined. Route "ai-doctor" is extraneous.
+ LOG  Starting profile context initialization...
+iOS Bundled 237ms lib/ProfileBridge.ts (594 modules)
+ LOG  ProfileBridge imported successfully
+ LOG  ProfileContextService: Loading profile from AsyncStorage: null
+ LOG  ProfileContextService: No profile found in AsyncStorage
+ LOG  ProfileBridge: Loaded profile context: No user profile available. Please complete your health profile for personalized insights.
+ LOG  Profile context loaded: No user profile available. Please complete your health profile for personalized insights....
+ LOG  NativeModules imported successfully
+ LOG  SwiftScribeBridge found: ["addListener", "removeListeners", "testBridge"]
+ LOG  ✅ Profile context sent to Swift successfully
+ WARN  [Layout children]: Too many screens defined. Route "ai-doctor" is extraneous.
+ LOG  [diag][net] {"results": [{"ms": 28, "ok": true, "status": 204, "url": "https://clients3.google.com/generate_204"}, {"ms": 116, "ok": true, "status": 200, "url": "https://expo.dev/_health"}], "state": {"isConnected": true, "isInternetReachable": t// Light Theme (Blue and White)
 const lightTheme = {
   primaryBlue: '#3B66FD',
   secondaryBlue: '#2154FF',

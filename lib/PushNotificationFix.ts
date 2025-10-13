@@ -68,3 +68,4 @@ export const initializePushNotifications = () => {
 
 // Export the safe instance
 export const pushNotificationIOS = initializePushNotifications();
+
